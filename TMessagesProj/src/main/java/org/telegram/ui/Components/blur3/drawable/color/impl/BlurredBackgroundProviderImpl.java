@@ -34,6 +34,17 @@ public class BlurredBackgroundProviderImpl {
             .build();
     }
 
+    public static BlurredBackgroundProvider mainTabsStaticGram(Theme.ResourcesProvider resourcesProvider) {
+        return new BlurredBackgroundProviderBuilder(resourcesProvider)
+            .setBackgroundColor((r, isDark) -> 0x7328282C)
+            .setStrokeColorTop(0x2EFFFFFF, 0x2EFFFFFF)
+            .setStrokeColorBottom(0x2EFFFFFF, 0x2EFFFFFF)
+            .setShadowColor(0x20000000, 0x20000000)
+            .setShadowLayer(dpf2(2.667f), 0, dpf2(0.85f))
+            .setStrokeWidth(dpf2(0.5f), dpf2(0.5f))
+            .build();
+    }
+
     public static BlurredBackgroundProvider topPanel(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
             .setBackgroundColor((r, isDark) -> {

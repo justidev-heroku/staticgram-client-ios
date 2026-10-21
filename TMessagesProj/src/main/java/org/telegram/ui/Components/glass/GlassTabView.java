@@ -154,7 +154,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         if (selectedFactor > 0 && !skipDrawSelector) {
             final float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
 
-            paintCounterBackground.setColor(Theme.multAlpha(colorSelected, 0.09f * alpha));
+            paintCounterBackground.setColor(staticGramLight ? Color.argb((int) (0.16f * alpha * 255), 255, 255, 255) : Theme.multAlpha(colorSelected, 0.09f * alpha));
             tmpRectF.set(0, 0, viewWidth, getHeight());
             final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
             final float s = lerp(0.6f, 1, selectedFactor) * MathUtils.clamp(attachScale, 0, 1);
@@ -235,6 +235,16 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         checkPlayAnimation(animated);
 
         textView.setTypeface(selected ? AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_EXTRA_BOLD) : AndroidUtilities.bold());
+    }
+
+    private boolean staticGramLight;
+
+    public void setStaticGramStyle(int colorUnselected, int colorSelectedAccent) {
+        staticGramLight = true;
+        colorDefault = colorUnselected;
+        colorSelected = colorSelectedAccent;
+        colorSelectedText = colorSelectedAccent;
+        updateColors();
     }
 
     public boolean isTabSelected() {
