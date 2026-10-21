@@ -3537,7 +3537,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 ssb.setSpan(logoSpan, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 ssb.append(getString(R.string.AppName));
                 ssb.setSpan(new ForegroundColorSpan(getThemedColor(Theme.key_telegram_color_dialogsLogo)), 2, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                actionBar.setTitle(ssb, statusDrawable);
+                actionBar.setTitle(getString(R.string.MainTabsChats));
                 updateStatus(UserConfig.getInstance(currentAccount).getCurrentUser(), false);
             }
             if (folderId == 0) {

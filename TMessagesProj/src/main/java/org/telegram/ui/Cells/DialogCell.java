@@ -4785,7 +4785,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if (LocaleController.isRTL) {
                     canvas.drawLine(0, y, getMeasuredWidth() - left, y, Theme.dividerPaint);
                 } else {
-                    canvas.drawLine(left, y, getMeasuredWidth(), y, Theme.dividerPaint);
+                    canvas.drawLine(dp(messagePaddingStart + 6), y, getMeasuredWidth(), y, Theme.dividerPaint);
                 }
                 if (rightFragmentOpenedProgress != 0) {
                     Theme.dividerPaint.setAlpha(alpha);

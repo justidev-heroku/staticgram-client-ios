@@ -90,8 +90,8 @@ import me.vkryl.android.animator.FactorAnimator;
 public class MainTabsActivity extends ViewPagerActivity implements NotificationCenter.NotificationCenterDelegate, FactorAnimator.Target {
 
     public static final int TABS_COUNT = 4;
-    private static final int POSITION_CHATS = 0;
-    private static final int POSITION_CONTACTS = 1;
+    private static final int POSITION_CONTACTS = 0;
+    private static final int POSITION_CHATS = 1;
     private static final int POSITION_CALLS_OR_SETTINGS = 2;
     private static final int POSITION_PROFILE = 3;
 
@@ -102,7 +102,17 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private static final int INDEX_PROFILE = 4;
 
     private static int indexToPosition(int index) {
-        return index > 2 ? index - 1 : index;
+        switch (index) {
+            case INDEX_CONTACTS:
+                return POSITION_CONTACTS;
+            case INDEX_CHATS:
+                return POSITION_CHATS;
+            case INDEX_SETTINGS:
+            case INDEX_CALLS:
+                return POSITION_CALLS_OR_SETTINGS;
+            default:
+                return POSITION_PROFILE;
+        }
     }
 
     private static final int ANIMATOR_ID_TABS_VISIBLE = 0;
