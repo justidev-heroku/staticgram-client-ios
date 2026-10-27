@@ -382,7 +382,7 @@ else:
 # Version bump.
 with open(path("versions.json")) as f:
     versions = json.load(f)
-versions["app"] = os.environ.get("SG_APP_VERSION", "12.9.10")
+versions["app"] = os.environ.get("SG_APP_VERSION", "12.9.11")
 with open(path("versions.json"), "w") as f:
     json.dump(versions, f, indent=4)
 print(f"[patch] versions.json app = {versions['app']}")
@@ -936,6 +936,141 @@ replace(APPD,
         "        self.window?.makeKeyAndVisible()\n"
         "        sgShowLaunchSplash(window: self.window, application: application) // StaticGram: animated logo, see 4p\n")
 print("[patch] launch splash: SGSplashDark/SGSplashLight.tgs + StaticGramLaunchSplash.swift")
+
+# ---------------------------------------------------------------- 4q. exteraStatic badges (Android parity)
+# The badge (a custom emoji document) of a user/chat from the public badges list (badges.staticgram.top, same
+# JSON as Android ApiController/ApiBadgeSource; assets/StaticGramBadges.swift in TelegramCore) is shown after
+# the name like Android: after the emoji status in the chat list / chat title / profile / contacts (their own
+# "credibility" slot, where it replaces the premium star; verified / scam / fake win), and in the single
+# status slot of message author names and member lists when the peer has no emoji status.
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramBadges.swift"),
+                path("submodules/TelegramCore/Sources/StaticGramBadges.swift"))
+print("[patch] TelegramCore/Sources/StaticGramBadges.swift added")
+
+
+def sg_badge_insert(rel, anchor_re, block, count):
+    """Inserts block (lines without indentation, {I} = anchor indentation) after every anchor_re match."""
+    text = read(rel)
+    def repl(m):
+        indent = m.group("indent")
+        return m.group(0) + "".join(indent + line + "\n" for line in block.format(I=indent).split("\n"))
+    result, n = re.subn(anchor_re, repl, text, flags=re.S)
+    if n != count:
+        sys.exit(f"[patch] {rel}: badge anchor expected {count} match(es), found {n}")
+    write(rel, result)
+    print(f"[patch] {rel}: badge ok ({n})")
+
+
+SG_VERIFIED_RE = (r"\n(?P<indent>[ ]+)if let verificationIconFileId = {peer}\.verificationIconFileId \{{\n"
+                  r"[ ]+{target} = \.(?:animation|emojiStatus)\([^\n]*\n(?P=indent)\}}\n")
+# chat list: both branches (peer row and message-style row)
+sg_badge_insert("submodules/ChatListUI/Sources/Node/ChatListItem.swift",
+                SG_VERIFIED_RE.format(peer="peer", target="currentVerifiedIconContent"),
+                "// StaticGram: exteraStatic badge after the emoji status (Android DialogCell), not for self\n"
+                "if peer.id != item.context.account.peerId, let sgBadgeId = sgBadgeFileId(peer.id) {{\n"
+                "    switch currentCredibilityIconContent {{\n"
+                "    case nil, .some(.premium):\n"
+                "        currentCredibilityIconContent = .animation(content: .customEmoji(fileId: sgBadgeId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(2))\n"
+                "    default:\n"
+                "        break\n"
+                "    }}\n"
+                "}}", 2)
+# chat title (peer.id != own id is already checked around it)
+sg_badge_insert("submodules/TelegramUI/Components/ChatTitleView/Sources/ChatTitleView.swift",
+                SG_VERIFIED_RE.format(peer="peer", target="titleVerifiedIcon"),
+                "// StaticGram: exteraStatic badge after the emoji status\n"
+                "if !hidePeerStatus, let sgBadgeId = sgBadgeFileId(peer.id), titleCredibilityIcon == .none || titleCredibilityIcon == .premium {{\n"
+                "    titleCredibilityIcon = .emojiStatus(PeerEmojiStatus(content: .emoji(fileId: sgBadgeId), expirationDate: nil))\n"
+                "}}", 1)
+# profile header
+sg_badge_insert("submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift",
+                SG_VERIFIED_RE.format(peer="peer", target="verifiedIcon"),
+                "// StaticGram: exteraStatic badge after the emoji status\n"
+                "if !(peer.id == self.context.account.peerId && !self.isSettings && !self.isMyProfile), let sgBadgeId = sgBadgeFileId(peer.id), credibilityIcon == .none || credibilityIcon == .premium {{\n"
+                "    credibilityIcon = .emojiStatus(PeerEmojiStatus(content: .emoji(fileId: sgBadgeId), expirationDate: nil))\n"
+                "}}", 1)
+# contacts / search lists (separate emoji status slot)
+sg_badge_insert("submodules/ContactsPeerItem/Sources/ContactsPeerItem.swift",
+                SG_VERIFIED_RE.format(peer="peer", target="verifiedIcon"),
+                "// StaticGram: exteraStatic badge after the emoji status, not for self\n"
+                "if peer.id != item.context.account.peerId, let sgBadgeId = sgBadgeFileId(peer.id) {{\n"
+                "    switch credibilityStatusIcon {{\n"
+                "    case nil, .some(.premium):\n"
+                "        credibilityStatusIcon = .animation(content: .customEmoji(fileId: sgBadgeId), size: CGSize(width: 20.0, height: 20.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(2))\n"
+                "    default:\n"
+                "        break\n"
+                "    }}\n"
+                "}}", 1)
+# member lists (single slot)
+sg_badge_insert("submodules/ItemListPeerItem/Sources/ItemListPeerItem.swift",
+                SG_VERIFIED_RE.format(peer="item\\.peer", target="verifiedIcon"),
+                "// StaticGram: exteraStatic badge when there is no emoji status / verified / scam mark\n"
+                "if let sgBadgeId = sgBadgeFileId(item.peer.id) {{\n"
+                "    switch credibilityIcon {{\n"
+                "    case nil, .some(.premium):\n"
+                "        credibilityIcon = .animation(content: .customEmoji(fileId: sgBadgeId), size: CGSize(width: 20.0, height: 20.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(2))\n"
+                "        credibilityParticleColor = nil\n"
+                "    default:\n"
+                "        break\n"
+                "    }}\n"
+                "}}", 1)
+# message author name (single slot; the tap shows the emoji pack like for a status)
+sg_badge_insert("submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift",
+                r"\n(?P<indent>[ ]+)\} else if effectiveAuthor\.isPremium \{\n"
+                r"[ ]+currentCredibilityIcon = \(\.premium\(color: color\.withMultipliedAlpha\(0\.4\)\), nil\)\n(?P=indent)\}\n",
+                "// StaticGram: exteraStatic badge when the name has no emoji status / verified / scam mark\n"
+                "if let sgBadgeId = sgBadgeFileId(effectiveAuthor.id), !effectiveAuthor.isScam, !effectiveAuthor.isFake, !effectiveAuthor.isVerified, effectiveAuthor.emojiStatus == nil {{\n"
+                "    currentCredibilityIcon = (.animation(content: .customEmoji(fileId: sgBadgeId), size: CGSize(width: 20.0, height: 20.0), placeholderColor: incoming ? item.presentationData.theme.theme.chat.message.incoming.mediaPlaceholderColor : item.presentationData.theme.theme.chat.message.outgoing.mediaPlaceholderColor, themeColor: color.withMultipliedAlpha(0.4), loopMode: .count(2)), nil)\n"
+                "}}", 1)
+
+# ---------------------------------------------------------------- 4r. avatar frames (Android AvatarFrames, static)
+# inferno / pixel / solitaire / cosmos / frost with their settings from the same badges list ("frame",
+# "frame_params"), drawn once per look and size with CoreGraphics (assets/StaticGramAvatarFrames.swift, first
+# frame of the Android animation). Only AvatarNodes that can show a story ring get a frame (chat list, profile,
+# contacts, members, chat avatars) and only while no story ring is shown (the ring wins); the photo shrinks by
+# the story ring's room. No frame for override images (Saved Messages, deleted account, replies).
+AVN = "submodules/AvatarNode/Sources/AvatarNode.swift"
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramAvatarFrames.swift"),
+                path("submodules/AvatarNode/Sources/StaticGramAvatarFrames.swift"))
+replace(AVN,
+        "    public private(set) var storyStats: StoryStats?\n",
+        "    public private(set) var storyStats: StoryStats?\n"
+        "    \n"
+        "    // StaticGram: avatar frame, see StaticGramAvatarFrames.swift\n"
+        "    var sgFramePeerId: EnginePeer.Id?\n"
+        "    var sgFrameView: UIImageView?\n"
+        "    var sgFrameKey: String?\n"
+        "    \n"
+        "    private func sgSetFramePeer(_ peerId: EnginePeer.Id?) {\n"
+        "        if self.sgFramePeerId != peerId {\n"
+        "            self.sgFramePeerId = peerId\n"
+        "            self.updateStoryIndicator(transition: .immediate)\n"
+        "        }\n"
+        "    }\n")
+replace(AVN,
+        "        self.contentNode.setPeer(\n            accountPeerId: accountPeerId,\n",
+        "        self.sgSetFramePeer(overrideImage == nil ? peer?.id : nil)\n"
+        "        self.contentNode.setPeer(\n            accountPeerId: accountPeerId,\n")
+replace(AVN,
+        "        self.contentNode.setPeerV2(\n            context: genericContext,\n",
+        "        self.sgSetFramePeer(overrideImage == nil ? peer?.id : nil)\n"
+        "        self.contentNode.setPeerV2(\n            context: genericContext,\n")
+replace(AVN,
+        "        self.contentNode.setPeer(\n            context: context,\n            account: account,\n",
+        "        self.sgSetFramePeer(overrideImage == nil ? peer?.id : nil)\n"
+        "        self.contentNode.setPeer(\n            context: context,\n            account: account,\n")
+replace(AVN,
+        "        self.contentNode.setCustomLetters(letters, explicitColor: explicitColor, icon: icon)\n",
+        "        self.sgSetFramePeer(nil)\n"
+        "        self.contentNode.setCustomLetters(letters, explicitColor: explicitColor, icon: icon)\n")
+replace(AVN,
+        "        let size = self.bounds.size\n                \n        if let storyStats = self.storyStats {\n",
+        "        let size = self.bounds.size\n"
+        "        self.sgUpdateFrame(size: size, lineWidth: storyPresentationParams.lineWidth)\n"
+        "                \n        if let storyStats = self.storyStats {\n")
+replace(AVN,
+        "        } else {\n            transition.setScale(view: self.contentNode.view, scale: 1.0)\n            if let storyIndicator = self.storyIndicator {\n",
+        "        } else {\n            transition.setScale(view: self.contentNode.view, scale: self.sgFrameAvatarScale(size: size, lineWidth: storyPresentationParams.lineWidth))\n            if let storyIndicator = self.storyIndicator {\n")
 
 # ---------------------------------------------------------------- 5. build flags
 with open(path(".bazelrc"), "a") as f:
