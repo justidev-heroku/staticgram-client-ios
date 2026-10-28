@@ -1,16 +1,31 @@
 import Foundation
 import UIKit
 import CoreImage
-import Display
-import TelegramCore
+import QuartzCore
 
-// StaticGram: avatar frames (Android AvatarFrames / FrameRenderer, frames-demo/CONTRACT.md), static version.
+// StaticGram: avatar frames (Android AvatarFrames / FrameRenderer, frames-demo/CONTRACT.md), animated.
 // Styles inferno / pixel / solitaire / cosmos / frost with their settings (palette, metal, gem, gempos,
-// toggles, glow), drawn with CoreGraphics in a 100u box around a photo of avatarU(style) u radius, at the
-// first frame of the Android animation. The frame is shown only where the avatar can show a story ring and
-// only while there is no story ring (the story ring wins); the photo shrinks like it does for a story ring.
+// toggles, glow, speed, anim), drawn with CoreGraphics in a 100u box around a photo of sgAvatarU(style) u
+// radius. Everything blurred or shadowed is pre-rendered once per look and size (static layers, rotating
+// layers, the 16-frame inferno flame strip, sprites); a loop of frames (3 s at speed 1, 48 frames, pixel art
+// 24 states) is composited from them off the main thread and cached, so animating only swaps layer contents.
+// One shared display link at 30 fps drives at most sgFrameMaxAnimated visible views; the others, offscreen
+// views, anim=0, Low Power Mode and Reduce Motion show the static frame (phase 0, full resolution).
+// The frame is shown only where the avatar can show a story ring and only while there is no story ring (the
+// story ring wins); the photo shrinks like it does for a story ring (StaticGramAvatarFramesNode.swift).
 
 private let sgTau: CGFloat = CGFloat.pi * 2.0
+private let sgPi: CGFloat = CGFloat.pi
+
+// Loop length in seconds at speed 1 (Android FrameRenderer.LOOP).
+private let sgFrameLoopSeconds: Double = 3.0
+// Frames animate in at most this many views at once (Android AvatarFrames.MAX_ANIMATED).
+private let sgFrameMaxAnimated: Int = 6
+// Pixel side cap of the animation frames (the static frame keeps the full resolution).
+private let sgFrameAnimMaxSide: Int = 200
+private let sgFrameLoopFrames: Int = 48
+private let sgFramePixelStates: Int = 24
+private let sgFrameInfernoStrip: Int = 16
 
 private struct SGFrameRng {
     private var s: UInt32
@@ -87,17 +102,19 @@ private func sgAvatarU(_ style: String) -> CGFloat {
     }
 }
 
-private struct SGFrameLook {
+struct SGFrameLook {
     let style: String
     let palette: Int
     let gem: Int
     let gemPos: Int
     let toggle1: Bool
     let toggle2: Bool
+    let glow: Int
     let g: CGFloat
+    let speed: Double
+    let anim: Bool
 
-    init(_ frame: SGAvatarFrame) {
-        let params = frame.params
+    init(style: String, params: [String: String]) {
         func index(_ key: String, _ values: [String]) -> Int {
             if let value = params[key], let i = values.firstIndex(of: value) {
                 return i
@@ -107,8 +124,8 @@ private struct SGFrameLook {
         func flag(_ key: String) -> Bool {
             return params[key] != "0"
         }
-        self.style = frame.style
-        switch frame.style {
+        self.style = style
+        switch style {
         case "inferno":
             self.palette = index("palette", sgInfernoPalettes)
             self.toggle1 = flag("embers")
@@ -136,11 +153,23 @@ private struct SGFrameLook {
         if let value = params["glow"], let parsed = Int(value), parsed >= 0, parsed <= 100 {
             glow = parsed
         }
+        self.glow = glow
         self.g = CGFloat(glow) / 70.0
+        var speed = 1.0
+        if let value = params["speed"], ["0.5", "1", "1.5", "2"].contains(value), let parsed = Double(value) {
+            speed = parsed
+        }
+        self.speed = speed
+        self.anim = params["anim"] != "0"
     }
 
+    // Everything that changes the look (speed and anim do not).
     var key: String {
-        return "\(self.style)|\(self.palette)|\(self.gem)|\(self.gemPos)|\(self.toggle1)|\(self.toggle2)|\(Int(self.g * 70.0))"
+        return "\(self.style)|\(self.palette)|\(self.gem)|\(self.gemPos)|\(self.toggle1)|\(self.toggle2)|\(self.glow)"
+    }
+
+    var frameCount: Int {
+        return self.style == "pixel" ? sgFramePixelStates : sgFrameLoopFrames
     }
 }
 
@@ -152,10 +181,11 @@ private func sgColor(_ rgb: UInt32, _ alpha: CGFloat = 1.0) -> CGColor {
 }
 
 private func sgLerpRgb(_ a: UInt32, _ b: UInt32, _ t: CGFloat) -> UInt32 {
+    let k = max(0.0, min(1.0, t))
     func channel(_ shift: UInt32) -> UInt32 {
         let ca = CGFloat((a >> shift) & 0xff)
         let cb = CGFloat((b >> shift) & 0xff)
-        return UInt32(max(0.0, min(255.0, (ca + (cb - ca) * t).rounded())))
+        return UInt32(max(0.0, min(255.0, (ca + (cb - ca) * k).rounded())))
     }
     return (channel(16) << 16) | (channel(8) << 8) | channel(0)
 }
@@ -190,6 +220,37 @@ private func sgDrawImage(_ context: CGContext, _ image: CGImage, side: Int, blen
     context.setAlpha(alpha)
     context.draw(image, in: CGRect(x: 0.0, y: 0.0, width: CGFloat(side), height: CGFloat(side)))
     context.restoreGState()
+}
+
+// Draws a square image of size x size centred at center (y-down box coordinates), rotated clockwise by rotation.
+private func sgDrawSprite(_ context: CGContext, _ image: CGImage?, center: CGPoint, size: CGFloat, rotation: CGFloat = 0.0, alpha: CGFloat = 1.0, blend: CGBlendMode = .normal) {
+    guard let image = image, alpha > 0.004, size > 0.0 else {
+        return
+    }
+    context.saveGState()
+    context.translateBy(x: center.x, y: center.y)
+    if rotation != 0.0 {
+        context.rotate(by: rotation)
+    }
+    context.scaleBy(x: 1.0, y: -1.0)
+    context.setBlendMode(blend)
+    context.setAlpha(min(1.0, alpha))
+    context.draw(image, in: CGRect(x: -size / 2.0, y: -size / 2.0, width: size, height: size))
+    context.restoreGState()
+}
+
+// A whole-box layer rotated around the box centre.
+private func sgDrawRotated(_ context: CGContext, _ image: CGImage?, side: Int, angle: CGFloat, alpha: CGFloat = 1.0, blend: CGBlendMode = .normal) {
+    let s = CGFloat(side)
+    sgDrawSprite(context, image, center: CGPoint(x: s / 2.0, y: s / 2.0), size: s, rotation: angle, alpha: alpha, blend: blend)
+}
+
+private func sgLayerImage(_ side: Int, _ draw: (CGContext) -> Void) -> CGImage? {
+    guard let context = sgMakeContext(side) else {
+        return nil
+    }
+    draw(context)
+    return context.makeImage()
 }
 
 private let sgCIContext = CIContext(options: nil)
@@ -271,20 +332,29 @@ private func sgStar4Path(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ rot: CGFloa
     return path
 }
 
-private func sgSparkle(_ context: CGContext, _ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ rot: CGFloat, glow: UInt32, alpha: CGFloat) {
+// frames.js sparkle(): a white 4-point star plus a smaller one at 45 degrees, glowing (a sprite of
+// sgSparkleSide px for a star of sgSparkleR px).
+private let sgSparkleR: CGFloat = 20.0
+private let sgSparkleSide: Int = 72
+
+private func sgSparkleSprite(_ glow: UInt32) -> CGImage? {
+    return sgLayerImage(sgSparkleSide) { context in
+        let m = CGFloat(sgSparkleSide) / 2.0
+        context.setShadow(offset: .zero, blur: sgSparkleR * 1.6, color: sgColor(glow))
+        context.addPath(sgStar4Path(m, m, sgSparkleR, 0.0))
+        context.setFillColor(sgColor(0xffffff))
+        context.fillPath()
+        context.addPath(sgStar4Path(m, m, sgSparkleR * 0.55, sgPi / 4.0))
+        context.setFillColor(sgColor(0xffffff, 0.85))
+        context.fillPath()
+    }
+}
+
+private func sgDrawSparkle(_ context: CGContext, _ sprite: CGImage?, _ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ rot: CGFloat, alpha: CGFloat) {
     if alpha <= 0.01 || r <= 0.0 {
         return
     }
-    context.saveGState()
-    context.setAlpha(min(1.0, alpha))
-    context.setShadow(offset: .zero, blur: r * 1.6, color: sgColor(glow))
-    context.addPath(sgStar4Path(x, y, r, rot))
-    context.setFillColor(sgColor(0xffffff))
-    context.fillPath()
-    context.addPath(sgStar4Path(x, y, r * 0.55, rot + CGFloat.pi / 4.0))
-    context.setFillColor(sgColor(0xffffff, 0.85))
-    context.fillPath()
-    context.restoreGState()
+    sgDrawSprite(context, sprite, center: CGPoint(x: x, y: y), size: CGFloat(sgSparkleSide) * r / sgSparkleR, rotation: rot, alpha: alpha)
 }
 
 // Removes everything under the photo (the canvas draws the photo over these layers).
@@ -295,91 +365,236 @@ private func sgClearPhoto(_ context: CGContext, center: CGPoint, radius: CGFloat
     context.restoreGState()
 }
 
-// ------------------------------------------------------------------ styles
+// ------------------------------------------------------------------ pre-rendered parts of one look and size
 
-private func sgDrawInferno(_ context: CGContext, side: Int, look: SGFrameLook) {
-    let s = CGFloat(side)
-    let u = s / 100.0
-    let c = CGPoint(x: s / 2.0, y: s / 2.0)
-    let a = 36.0 * u
-    let g = look.g
-    let P = sgInfernoPal[max(0, min(sgInfernoPal.count - 1, look.palette))]
-    func flame(_ th: CGFloat, _ k: CGFloat) -> CGFloat {
-        let v1: CGFloat = 0.42 * sin(9.0 * th + k)
-        let v2: CGFloat = 0.33 * sin(14.0 * th + 2.0 * k)
-        let v3: CGFloat = 0.25 * sin(23.0 * th + 1.0 + k)
-        let v: CGFloat = v1 + v2 + v3
-        let up: CGFloat = 1.0 + 0.55 * max(0.0, -sin(th))
-        return pow(max(0.0, v + 0.45) / 1.45, 1.6) * up
-    }
-    func layer(_ base: CGFloat, _ amp: CGFloat, _ k: CGFloat, _ colors: [CGColor], _ locations: [CGFloat], _ blur: CGFloat) {
-        sgDrawBlurred(context, side: side, radius: blur, blend: .plusLighter) { l in
-            let path = CGMutablePath()
-            for i in 0 ... 240 {
-                let th = CGFloat(i) / 240.0 * sgTau
-                let r = a + base + amp * flame(th, k)
-                let point = CGPoint(x: c.x + r * cos(th), y: c.y + r * sin(th))
-                if i == 0 {
-                    path.move(to: point)
-                } else {
-                    path.addLine(to: point)
-                }
-            }
-            path.closeSubpath()
-            path.addEllipse(in: sgCircle(c, a - 2.0 * u))
-            l.addPath(path)
-            l.clip(using: .evenOdd)
-            if let gradient = sgGradient(colors, locations) {
-                l.drawRadialGradient(gradient, startCenter: c, startRadius: a - 2.0 * u, endCenter: c, endRadius: a + base + amp * 1.5, options: [])
-            }
+private final class SGFrameParts {
+    let look: SGFrameLook
+    let side: Int
+    let s: CGFloat
+    let u: CGFloat
+    let c: CGPoint
+    var strip: [CGImage] = []
+    var under: CGImage?
+    var over: CGImage?
+    var rot1: CGImage?
+    var rot2: CGImage?
+    var sprite: CGImage?
+    var glowDot: CGImage?
+    var planet: CGImage?
+    var planetSide: CGFloat = 0.0
+    var metalDisc: CGImage?
+    var metalClip: CGPath?
+    var facets: [CGPath] = []
+    var jewel: CGPoint = .zero
+
+    init(look: SGFrameLook, side: Int, stripCount: Int) {
+        self.look = look
+        self.side = side
+        self.s = CGFloat(side)
+        self.u = self.s / 100.0
+        self.c = CGPoint(x: self.s / 2.0, y: self.s / 2.0)
+        switch look.style {
+        case "inferno":
+            sgBuildInferno(self, stripCount: stripCount)
+        case "pixel":
+            break
+        case "solitaire":
+            sgBuildSolitaire(self)
+        case "cosmos":
+            sgBuildCosmos(self)
+        default:
+            sgBuildFrost(self)
         }
     }
-    layer(4.0 * u, 12.0 * u, 0.0, [sgColor(P[0], 0.9 * g), sgColor(P[1], 0.55 * g), sgColor(P[2], 0.0)], [0.0, 0.55, 1.0], 2.2 * u)
-    layer(3.0 * u, 9.0 * u, 1.7, [sgColor(P[3], 0.95), sgColor(P[4], 0.5), sgColor(P[5], 0.0)], [0.0, 0.5, 1.0], 1.2 * u)
-    layer(1.5 * u, 5.0 * u, 3.1, [sgColor(P[6], 1.0), sgColor(P[7], 0.7), sgColor(P[8], 0.0)], [0.0, 0.45, 1.0], 0.6 * u)
-    sgClearPhoto(context, center: c, radius: a)
 
-    // heat glow over the photo edge
-    context.saveGState()
-    context.addEllipse(in: sgCircle(c, a))
-    context.clip()
-    if let gradient = sgGradient([sgColor(P[9], 0.0), sgColor(P[9], 0.5 * g)], [0.0, 1.0]) {
-        context.drawRadialGradient(gradient, startCenter: c, startRadius: a * 0.7, endCenter: c, endRadius: a, options: [])
-    }
-    context.restoreGState()
-    sgDrawBlurred(context, side: side, radius: 0.8 * u) { l in
-        l.setStrokeColor(sgColor(P[10]))
-        l.setLineWidth(2.2 * u)
-        l.strokeEllipse(in: sgCircle(c, a))
-    }
-    context.setStrokeColor(sgColor(P[11]))
-    context.setLineWidth(0.8 * u)
-    context.strokeEllipse(in: sgCircle(c, a + 0.3 * u))
-
-    if look.toggle1 {
-        var r = SGFrameRng(11)
-        for i in 0 ..< 16 {
-            let th0 = r.next() * sgTau
-            let q = r.next()
-            let th = th0 + 0.25 * sin(sgTau * q)
-            let d = a + (3.0 + q * 13.0) * u
-            context.saveGState()
-            context.setShadow(offset: .zero, blur: 2.0 * u, color: sgColor(P[14]))
-            context.setFillColor(sgColor(i % 3 != 0 ? P[12] : P[13], sin(CGFloat.pi * q)))
-            context.fillEllipse(in: sgCircle(CGPoint(x: c.x + d * cos(th), y: c.y + d * sin(th) - q * 4.0 * u), (0.6 + 0.6 * (1.0 - q)) * u))
-            context.restoreGState()
+    // The whole frame at loop phase p (0..1).
+    func draw(_ context: CGContext, phase p: CGFloat) {
+        switch self.look.style {
+        case "inferno":
+            sgDrawInferno(context, self, p)
+        case "pixel":
+            sgDrawPixel(context, self, state: min(sgFramePixelStates - 1, max(0, Int(floor(p * CGFloat(sgFramePixelStates) + 0.001)))))
+        case "solitaire":
+            sgDrawSolitaire(context, self, p)
+        case "cosmos":
+            sgDrawCosmos(context, self, p)
+        default:
+            sgDrawFrost(context, self, p)
         }
     }
 }
 
-private func sgDrawPixel(_ context: CGContext, side: Int, look: SGFrameLook) {
-    let s = CGFloat(side)
+// ------------------------------------------------------------------ inferno
+
+private let sgEmbers: [(CGFloat, CGFloat)] = {
+    var r = SGFrameRng(11)
+    var result: [(CGFloat, CGFloat)] = []
+    for _ in 0 ..< 16 {
+        let th0 = r.next() * sgTau
+        let off = r.next()
+        result.append((th0, off))
+    }
+    return result
+}()
+
+private func sgInfernoFlame(_ th: CGFloat, _ k: CGFloat, _ w: CGFloat) -> CGFloat {
+    let v1: CGFloat = 0.42 * sin(9.0 * th - 2.0 * w + k)
+    let v2: CGFloat = 0.33 * sin(14.0 * th + 3.0 * w + 2.0 * k)
+    let v3: CGFloat = 0.25 * sin(23.0 * th - 5.0 * w + 1.0 + k)
+    let up: CGFloat = 1.0 + 0.55 * max(0.0, -sin(th))
+    return pow(max(0.0, v1 + v2 + v3 + 0.45) / 1.45, 1.6) * up
+}
+
+// The three additive flame layers (blurred) at loop phase p, with the photo disc cut out.
+private func sgInfernoFlames(_ L: SGFrameParts, _ p: CGFloat) -> CGImage? {
+    let side = L.side
+    let u = L.u
+    let c = L.c
+    let a = 36.0 * u
+    let g = L.look.g
+    let w = sgTau * p
+    let P = sgInfernoPal[max(0, min(sgInfernoPal.count - 1, L.look.palette))]
+    return sgLayerImage(side) { context in
+        func layer(_ base: CGFloat, _ amp: CGFloat, _ k: CGFloat, _ colors: [CGColor], _ locations: [CGFloat], _ blur: CGFloat) {
+            sgDrawBlurred(context, side: side, radius: blur, blend: .plusLighter) { l in
+                let path = CGMutablePath()
+                for i in 0 ... 240 {
+                    let th = CGFloat(i) / 240.0 * sgTau
+                    let r = a + base + amp * sgInfernoFlame(th, k, w)
+                    let point = CGPoint(x: c.x + r * cos(th), y: c.y + r * sin(th))
+                    if i == 0 {
+                        path.move(to: point)
+                    } else {
+                        path.addLine(to: point)
+                    }
+                }
+                path.closeSubpath()
+                path.addEllipse(in: sgCircle(c, a - 2.0 * u))
+                l.addPath(path)
+                l.clip(using: .evenOdd)
+                if let gradient = sgGradient(colors, locations) {
+                    l.drawRadialGradient(gradient, startCenter: c, startRadius: a - 2.0 * u, endCenter: c, endRadius: a + base + amp * 1.5, options: [])
+                }
+            }
+        }
+        layer(4.0 * u, 12.0 * u, 0.0, [sgColor(P[0], 0.9 * g), sgColor(P[1], 0.55 * g), sgColor(P[2], 0.0)], [0.0, 0.55, 1.0], 2.2 * u)
+        layer(3.0 * u, 9.0 * u, 1.7, [sgColor(P[3], 0.95), sgColor(P[4], 0.5), sgColor(P[5], 0.0)], [0.0, 0.5, 1.0], 1.2 * u)
+        layer(1.5 * u, 5.0 * u, 3.1, [sgColor(P[6], 1.0), sgColor(P[7], 0.7), sgColor(P[8], 0.0)], [0.0, 0.45, 1.0], 0.6 * u)
+        sgClearPhoto(context, center: c, radius: a)
+    }
+}
+
+private func sgBuildInferno(_ L: SGFrameParts, stripCount: Int) {
+    let side = L.side
+    let u = L.u
+    let c = L.c
+    let a = 36.0 * u
+    let g = L.look.g
+    let P = sgInfernoPal[max(0, min(sgInfernoPal.count - 1, L.look.palette))]
+    var strip: [CGImage] = []
+    let count = max(1, stripCount)
+    for i in 0 ..< count {
+        if let image = sgInfernoFlames(L, CGFloat(i) / CGFloat(count)) {
+            strip.append(image)
+        }
+    }
+    L.strip = strip
+    L.over = sgLayerImage(side) { context in
+        // heat glow over the photo edge
+        context.saveGState()
+        context.addEllipse(in: sgCircle(c, a))
+        context.clip()
+        if let gradient = sgGradient([sgColor(P[9], 0.0), sgColor(P[9], 0.5 * g)], [0.0, 1.0]) {
+            context.drawRadialGradient(gradient, startCenter: c, startRadius: a * 0.7, endCenter: c, endRadius: a, options: [])
+        }
+        context.restoreGState()
+        sgDrawBlurred(context, side: side, radius: 0.8 * u) { l in
+            l.setStrokeColor(sgColor(P[10]))
+            l.setLineWidth(2.2 * u)
+            l.strokeEllipse(in: sgCircle(c, a))
+        }
+        context.setStrokeColor(sgColor(P[11]))
+        context.setLineWidth(0.8 * u)
+        context.strokeEllipse(in: sgCircle(c, a + 0.3 * u))
+    }
+    // a soft dot for the ember glow
+    L.glowDot = sgLayerImage(32) { context in
+        let center = CGPoint(x: 16.0, y: 16.0)
+        if let gradient = sgGradient([sgColor(P[14], 0.9), sgColor(P[14], 0.35), sgColor(P[14], 0.0)], [0.0, 0.45, 1.0]) {
+            context.drawRadialGradient(gradient, startCenter: center, startRadius: 0.0, endCenter: center, endRadius: 16.0, options: [])
+        }
+    }
+}
+
+private func sgDrawInferno(_ context: CGContext, _ L: SGFrameParts, _ p: CGFloat) {
+    let side = L.side
+    let u = L.u
+    let c = L.c
+    let a = 36.0 * u
+    let n = L.strip.count
+    if n > 1 {
+        // cross-fade of the two nearest flame frames (additive: the weights sum to an exact blend)
+        let f = p * CGFloat(n)
+        let i0 = Int(floor(f)) % n
+        let i1 = (i0 + 1) % n
+        let mix = f - floor(f)
+        sgDrawImage(context, L.strip[i0], side: side, blend: .plusLighter, alpha: 1.0 - mix)
+        if mix > 0.004 {
+            sgDrawImage(context, L.strip[i1], side: side, blend: .plusLighter, alpha: mix)
+        }
+    } else if let first = L.strip.first {
+        sgDrawImage(context, first, side: side, blend: .normal, alpha: 1.0)
+    }
+    if let over = L.over {
+        sgDrawImage(context, over, side: side, blend: .normal, alpha: 1.0)
+    }
+    if !L.look.toggle1 {
+        return
+    }
+    let P = sgInfernoPal[max(0, min(sgInfernoPal.count - 1, L.look.palette))]
+    for i in 0 ..< sgEmbers.count {
+        let (th0, off) = sgEmbers[i]
+        let q = (p * CGFloat(1 + i % 2) + off).truncatingRemainder(dividingBy: 1.0)
+        let alpha = sin(sgPi * q)
+        if alpha <= 0.01 {
+            continue
+        }
+        let th = th0 + 0.25 * sin(sgTau * q)
+        let d = a + (3.0 + q * 13.0) * u
+        let point = CGPoint(x: c.x + d * cos(th), y: c.y + d * sin(th) - q * 4.0 * u)
+        let r = (0.6 + 0.6 * (1.0 - q)) * u
+        sgDrawSprite(context, L.glowDot, center: point, size: (r + 2.0 * u) * 2.0, alpha: alpha * min(1.0, L.look.g))
+        context.setFillColor(sgColor(i % 3 != 0 ? P[12] : P[13], alpha))
+        context.fillEllipse(in: sgCircle(point, r))
+    }
+}
+
+// ------------------------------------------------------------------ pixel
+
+// The 30x30 art of state idx (12 stripe steps x 2 star phases = 24 states per loop).
+private func sgDrawPixel(_ context: CGContext, _ L: SGFrameParts, state idx: Int) {
     let n = 30
-    let cell = s / CGFloat(n)
+    let cell = L.s / CGFloat(n)
     let cc = CGFloat(n) / 2.0
     let ra: CGFloat = 12.4
-    let P = sgPixelPal[max(0, min(sgPixelPal.count - 1, look.palette))]
+    let P = sgPixelPal[max(0, min(sgPixelPal.count - 1, L.look.palette))]
+    let g = L.look.g
     let outline: UInt32 = 0x120a1f
+    var pal: [UInt32] = []
+    for i in 0 ..< 7 {
+        if g < 1.0 {
+            pal.append(sgLerpRgb(P[i], sgShade(P[i]), (1.0 - g) * 0.6))
+        } else {
+            pal.append(sgLerpRgb(P[i], 0xffffff, (g - 1.0) * 0.45))
+        }
+    }
+    let step = idx / 2
+    // the photo is a circle: fill the strip between it and the stepped inner outline
+    context.saveGState()
+    context.setStrokeColor(sgColor(outline))
+    context.setLineWidth(0.55 * cell)
+    context.strokeEllipse(in: sgCircle(L.c, (ra - 2.0 + 0.25) * cell))
+    context.restoreGState()
     context.saveGState()
     context.setShouldAntialias(false)
     func fill(_ x: Int, _ y: Int, _ color: CGColor) {
@@ -392,7 +607,7 @@ private func sgDrawPixel(_ context: CGContext, side: Int, look: SGFrameLook) {
             let dy = CGFloat(y) + 0.5 - cc
             let d = sqrt(dx * dx + dy * dy)
             if d >= ra - 1.6 && d < ra + 1.1 {
-                var color = P[((x + y) / 3) % 7]
+                var color = pal[(((x + y) / 3 - step) % 7 + 7) % 7]
                 if d < ra - 0.6 {
                     color = sgShade(color)
                 }
@@ -402,17 +617,22 @@ private func sgDrawPixel(_ context: CGContext, side: Int, look: SGFrameLook) {
             }
         }
     }
-    if look.toggle1 {
-        let stars: [(Int, Int, Bool)] = [(3, 4, true), (26, 3, true), (27, 26, false), (3, 26, false)]
-        for (x, y, on) in stars {
-            let color = sgColor(on ? P[7] : P[8])
+    if L.look.toggle1 {
+        let stars: [(Int, Int, Int)] = [(3, 4, 0), (26, 3, 6), (27, 26, 12), (3, 26, 18)]
+        for (x, y, o) in stars {
+            let on = ((idx + o) % 24) < 12
+            let big = ((2 * idx + o) % 24) < 12
+            let color: UInt32 = on ? P[7] : P[8]
             for (i, j) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
-                fill(x + i, y + j, color)
+                fill(x + i, y + j, sgColor(color))
             }
-            if on {
-                let white = sgColor(0xffffff, 0.9)
+            if big {
                 for (i, j) in [(0, 0), (2, 0), (-2, 0), (0, 2), (0, -2)] {
-                    fill(x + i, y + j, white)
+                    if i == 0 && j == 0 {
+                        fill(x, y, sgColor(sgLerpRgb(color, 0xffffff, 0.9)))
+                    } else {
+                        fill(x + i, y + j, sgColor(0xffffff, 0.9))
+                    }
                 }
             }
         }
@@ -420,58 +640,180 @@ private func sgDrawPixel(_ context: CGContext, side: Int, look: SGFrameLook) {
     context.restoreGState()
 }
 
-private func sgDrawDiamond(_ context: CGContext, _ x: CGFloat, _ y: CGFloat, _ R: CGFloat, M: [UInt32], G: [UInt32]) {
-    let n = 8
-    let rt = R * 0.52
-    context.saveGState()
-    context.translateBy(x: x, y: y)
-    context.saveGState()
-    context.setShadow(offset: .zero, blur: R * 0.6, color: sgColor(0x000000, 0.55))
-    context.setFillColor(sgColor(M[10]))
-    context.fillEllipse(in: sgCircle(.zero, R * 1.22))
-    context.restoreGState()
-    let bezel = CGMutablePath()
-    bezel.addEllipse(in: sgCircle(.zero, R * 1.13))
-    context.saveGState()
-    context.addPath(bezel)
-    context.setLineWidth(R * 0.18)
-    context.replacePathWithStrokedPath()
-    context.clip()
-    if let gradient = sgGradient([sgColor(M[11]), sgColor(M[12])], [0.0, 1.0]) {
-        context.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: -R * 1.2), end: CGPoint(x: 0.0, y: R * 1.2), options: [])
+// ------------------------------------------------------------------ solitaire
+
+private func sgGemAngle(_ L: SGFrameParts) -> CGFloat {
+    switch L.look.gemPos {
+    case 1:
+        return -sgPi / 2.0
+    case 2:
+        return 0.0
+    default:
+        return sgPi / 2.0
     }
-    context.restoreGState()
-    func point(_ r: CGFloat, _ angle: CGFloat) -> CGPoint {
-        return CGPoint(x: r * cos(angle), y: r * sin(angle))
+}
+
+private func sgHasGem(_ L: SGFrameParts) -> Bool {
+    return L.look.gem >= 0 && L.look.gem < sgGemPal.count
+}
+
+// The two metal lines (inner 1.7u, outer 0.9u), open at the gem.
+private func sgSolitaireArcs(_ L: SGFrameParts) -> [(CGPath, CGFloat)] {
+    let u = L.u
+    let c = L.c
+    let a = 40.5 * u
+    let r1 = a + 0.6 * u
+    let r2 = a + 4.6 * u
+    let gemAngle = sgGemAngle(L)
+    let inner = CGMutablePath()
+    let outer = CGMutablePath()
+    if sgHasGem(L) {
+        inner.addArc(center: c, radius: r1, startAngle: gemAngle + 0.19, endAngle: gemAngle - 0.19 + sgTau, clockwise: false)
+        outer.addArc(center: c, radius: r2, startAngle: gemAngle + 0.23, endAngle: gemAngle - 0.23 + sgTau, clockwise: false)
+    } else {
+        inner.addEllipse(in: sgCircle(c, r1))
+        outer.addEllipse(in: sgCircle(c, r2))
     }
-    for i in 0 ..< n {
-        let a0 = CGFloat(i) / CGFloat(n) * sgTau - CGFloat.pi / 2.0
-        let a1 = CGFloat(i + 1) / CGFloat(n) * sgTau - CGFloat.pi / 2.0
-        let am = (a0 + a1) / 2.0
-        let lum: CGFloat = 0.5 + 0.5 * cos(am * 3.0 + 0.6)
-        context.beginPath()
-        context.move(to: point(R, a0))
-        context.addLine(to: point(R, am))
-        context.addLine(to: point(rt, a0))
-        context.closePath()
+    return [(inner as CGPath, 1.7 * u), (outer as CGPath, 0.9 * u)]
+}
+
+private func sgBuildSolitaire(_ L: SGFrameParts) {
+    let side = L.side
+    let u = L.u
+    let c = L.c
+    let a = 40.5 * u
+    let r1 = a + 0.6 * u
+    let r2 = a + 4.6 * u
+    let M = sgMetalPal[max(0, min(sgMetalPal.count - 1, L.look.palette))]
+    let gemAngle = sgGemAngle(L)
+    let arcs = sgSolitaireArcs(L)
+    // under: the line shadows (the live metal lines cover the dark lines drawn with them)
+    L.under = sgLayerImage(side) { context in
+        for (path, width) in arcs {
+            context.saveGState()
+            context.setShadow(offset: .zero, blur: 1.5 * u, color: sgColor(0x000000, min(0.8, 0.45 * max(0.6, L.look.g))))
+            context.addPath(path)
+            context.setLineWidth(width)
+            context.setLineCap(.round)
+            context.setStrokeColor(sgColor(M[0]))
+            context.strokePath()
+            context.restoreGState()
+        }
+    }
+    // the rotating shine: a conic disc, drawn through the stroked lines
+    L.metalDisc = sgLayerImage(side) { context in
+        sgFillConic(context, center: c, radius: L.s, rot: 0.0, colors: Array(M[0 ..< 9]), alpha: 1.0)
+    }
+    let clip = CGMutablePath()
+    for (path, width) in arcs {
+        clip.addPath(path.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10.0))
+    }
+    L.metalClip = clip
+    // over: accent dots and the gem bezel
+    if sgHasGem(L) {
+        let off = (r1 + r2) / 2.0 + (L.look.gemPos == 0 ? 1.2 * u : 0.0)
+        L.jewel = CGPoint(x: c.x + off * cos(gemAngle), y: c.y + off * sin(gemAngle))
+    }
+    let jewel = L.jewel
+    let R = 5.4 * u
+    L.over = sgLayerImage(side) { context in
+        for angle in [gemAngle + 0.68 * sgPi, gemAngle - 0.68 * sgPi] {
+            context.setFillColor(sgColor(M[9]))
+            context.fillEllipse(in: sgCircle(CGPoint(x: c.x + r2 * cos(angle), y: c.y + r2 * sin(angle)), 1.1 * u))
+        }
+        if !sgHasGem(L) {
+            return
+        }
+        context.saveGState()
+        context.translateBy(x: jewel.x, y: jewel.y)
+        context.saveGState()
+        context.setShadow(offset: .zero, blur: R * 0.6, color: sgColor(0x000000, 0.55))
+        context.setFillColor(sgColor(M[10]))
+        context.fillEllipse(in: sgCircle(.zero, R * 1.22))
+        context.restoreGState()
+        let bezel = CGMutablePath()
+        bezel.addEllipse(in: sgCircle(.zero, R * 1.13))
+        context.addPath(bezel)
+        context.setLineWidth(R * 0.18)
+        context.replacePathWithStrokedPath()
+        context.clip()
+        if let gradient = sgGradient([sgColor(M[11]), sgColor(M[12])], [0.0, 1.0]) {
+            context.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: -R * 1.2), end: CGPoint(x: 0.0, y: R * 1.2), options: [])
+        }
+        context.restoreGState()
+    }
+    if sgHasGem(L) {
+        // facet paths (live colours), in box coordinates
+        let rt = R * 0.52
+        func point(_ r: CGFloat, _ angle: CGFloat) -> CGPoint {
+            return CGPoint(x: jewel.x + r * cos(angle), y: jewel.y + r * sin(angle))
+        }
+        var facets: [CGPath] = []
+        for i in 0 ..< 8 {
+            let a0 = CGFloat(i) / 8.0 * sgTau - sgPi / 2.0
+            let a1 = CGFloat(i + 1) / 8.0 * sgTau - sgPi / 2.0
+            let am = (a0 + a1) / 2.0
+            let tri = CGMutablePath()
+            tri.move(to: point(R, a0))
+            tri.addLine(to: point(R, am))
+            tri.addLine(to: point(rt, a0))
+            tri.closeSubpath()
+            let quad = CGMutablePath()
+            quad.move(to: point(R, am))
+            quad.addLine(to: point(R, a1))
+            quad.addLine(to: point(rt, a1))
+            quad.addLine(to: point(rt, a0))
+            quad.closeSubpath()
+            facets.append(tri)
+            facets.append(quad)
+        }
+        L.facets = facets
+        L.sprite = sgSparkleSprite(sgGemPal[L.look.gem][12])
+    }
+}
+
+private func sgDrawSolitaire(_ context: CGContext, _ L: SGFrameParts, _ p: CGFloat) {
+    let side = L.side
+    let u = L.u
+    if let under = L.under {
+        sgDrawImage(context, under, side: side, blend: .normal, alpha: 1.0)
+    }
+    if let clip = L.metalClip {
+        context.saveGState()
+        context.addPath(clip)
+        context.clip(using: .winding)
+        sgDrawRotated(context, L.metalDisc, side: side, angle: sgTau * p)
+        context.restoreGState()
+    }
+    if let over = L.over {
+        sgDrawImage(context, over, side: side, blend: .normal, alpha: 1.0)
+    }
+    if L.facets.count != 16 || !sgHasGem(L) {
+        return
+    }
+    let G = sgGemPal[L.look.gem]
+    for i in 0 ..< 8 {
+        let am = (CGFloat(i) + 0.5) / 8.0 * sgTau - sgPi / 2.0
+        let lum: CGFloat = 0.5 + 0.5 * cos(am * 3.0 + sgTau * p + 0.6)
+        context.addPath(L.facets[i * 2])
         context.setFillColor(sgColor(sgLerpRgb(G[0], G[1], lum)))
         context.fillPath()
-        context.beginPath()
-        context.move(to: point(R, am))
-        context.addLine(to: point(R, a1))
-        context.addLine(to: point(rt, a1))
-        context.addLine(to: point(rt, a0))
-        context.closePath()
+        context.addPath(L.facets[i * 2 + 1])
         context.setFillColor(sgColor(G[2 + (i + 3) % 8], 0.4 + 0.6 * (1.0 - lum)))
         context.fillPath()
     }
+    // table
+    let R = 5.4 * u
+    let rt = R * 0.52
+    let jewel = L.jewel
     let table = CGMutablePath()
-    for i in 0 ..< n {
-        let angle = CGFloat(i) / CGFloat(n) * sgTau - CGFloat.pi / 2.0
+    for i in 0 ..< 8 {
+        let angle = CGFloat(i) / 8.0 * sgTau - sgPi / 2.0
+        let point = CGPoint(x: jewel.x + rt * cos(angle), y: jewel.y + rt * sin(angle))
         if i == 0 {
-            table.move(to: point(rt, angle))
+            table.move(to: point)
         } else {
-            table.addLine(to: point(rt, angle))
+            table.addLine(to: point)
         }
     }
     table.closeSubpath()
@@ -479,119 +821,92 @@ private func sgDrawDiamond(_ context: CGContext, _ x: CGFloat, _ y: CGFloat, _ R
     context.addPath(table)
     context.clip()
     if let gradient = sgGradient([sgColor(G[10]), sgColor(G[11])], [0.0, 1.0]) {
-        context.drawLinearGradient(gradient, start: CGPoint(x: -rt, y: -rt), end: CGPoint(x: rt, y: rt), options: [])
+        context.drawLinearGradient(gradient, start: CGPoint(x: jewel.x - rt, y: jewel.y - rt), end: CGPoint(x: jewel.x + rt, y: jewel.y + rt), options: [])
     }
     context.restoreGState()
     context.addPath(table)
     context.setStrokeColor(sgColor(0x5a6473, 0.5))
     context.setLineWidth(R * 0.06)
     context.strokePath()
-    context.restoreGState()
+    // the flash
+    let f = max(0.0, sin(sgPi * min(1.0, max(0.0, (p - 0.35) / 0.3))))
+    let k = min(1.3, max(0.4, L.look.g))
+    sgDrawSparkle(context, L.sprite, jewel.x + 1.6 * u, jewel.y - 1.8 * u, (1.0 + 7.0 * f) * u * k, sgPi * p, alpha: f)
 }
 
-private func sgDrawSolitaire(_ context: CGContext, side: Int, look: SGFrameLook) {
-    let s = CGFloat(side)
-    let u = s / 100.0
-    let c = CGPoint(x: s / 2.0, y: s / 2.0)
-    let a = 40.5 * u
-    let r1 = a + 0.6 * u
-    let r2 = a + 4.6 * u
-    let M = sgMetalPal[max(0, min(sgMetalPal.count - 1, look.palette))]
-    let hasGem = look.gem >= 0 && look.gem < sgGemPal.count
-    let gemAngle: CGFloat
-    switch look.gemPos {
-    case 1:
-        gemAngle = -CGFloat.pi / 2.0
-    case 2:
-        gemAngle = 0.0
-    default:
-        gemAngle = CGFloat.pi / 2.0
-    }
-    let inner = CGMutablePath()
-    let outer = CGMutablePath()
-    if hasGem {
-        inner.addArc(center: c, radius: r1, startAngle: gemAngle + 0.19, endAngle: gemAngle - 0.19 + sgTau, clockwise: false)
-        outer.addArc(center: c, radius: r2, startAngle: gemAngle + 0.23, endAngle: gemAngle - 0.23 + sgTau, clockwise: false)
-    } else {
-        inner.addEllipse(in: sgCircle(c, r1))
-        outer.addEllipse(in: sgCircle(c, r2))
-    }
-    let metal = Array(M[0 ..< 9])
-    for (path, width) in [(inner as CGPath, 1.7 * u), (outer as CGPath, 0.9 * u)] {
-        context.saveGState()
-        context.setShadow(offset: .zero, blur: 1.5 * u, color: sgColor(0x000000, 0.45))
-        context.addPath(path)
-        context.setLineWidth(width)
-        context.setLineCap(.round)
-        context.setStrokeColor(sgColor(M[2]))
-        context.strokePath()
-        context.restoreGState()
-        sgStrokeConic(context, path: path, lineWidth: width, lineCap: .round, center: c, rot: 0.0, colors: metal)
-    }
-    for angle in [-CGFloat.pi * 0.82, -CGFloat.pi * 0.18] {
-        context.setFillColor(sgColor(M[9]))
-        context.fillEllipse(in: sgCircle(CGPoint(x: c.x + r2 * cos(angle), y: c.y + r2 * sin(angle)), 1.1 * u))
-    }
-    if hasGem {
-        let d = (r1 + r2) / 2.0 + 1.2 * u
-        sgDrawDiamond(context, c.x + d * cos(gemAngle), c.y + d * sin(gemAngle), 5.4 * u, M: M, G: sgGemPal[look.gem])
-    }
+// ------------------------------------------------------------------ cosmos
+
+private struct SGCosmosStar {
+    let angle: CGFloat
+    let d: CGFloat
+    let big: Bool
+    let o: CGFloat
+    let r: CGFloat
 }
 
-private func sgDrawCosmos(_ context: CGContext, side: Int, look: SGFrameLook) {
-    let s = CGFloat(side)
-    let u = s / 100.0
-    let c = CGPoint(x: s / 2.0, y: s / 2.0)
-    let a = 38.5 * u
-    let g = look.g
-    let P = sgCosmosPal[max(0, min(sgCosmosPal.count - 1, look.palette))]
-    let neb: [UInt32] = [P[0], P[1], P[2], P[3], P[0]]
-    let colors = neb + Array(neb[1...]) + Array(neb[1...])
-    let ring1 = CGMutablePath()
-    ring1.addEllipse(in: sgCircle(c, a + 3.0 * u))
-    sgDrawBlurred(context, side: side, radius: 3.5 * u, alpha: min(1.0, g)) { l in
-        sgStrokeConic(l, path: ring1, lineWidth: 12.0 * u, lineCap: .butt, center: c, rot: 0.0, colors: colors)
-    }
-    let ring2 = CGMutablePath()
-    ring2.addEllipse(in: sgCircle(c, a + 2.5 * u))
-    sgDrawBlurred(context, side: side, radius: 1.2 * u, blend: .plusLighter, alpha: 0.6) { l in
-        sgStrokeConic(l, path: ring2, lineWidth: 4.0 * u, lineCap: .butt, center: c, rot: 1.0, colors: colors)
-    }
-    sgClearPhoto(context, center: c, radius: a)
-    context.setStrokeColor(sgColor(P[4], 0.75))
-    context.setLineWidth(0.7 * u)
-    context.strokeEllipse(in: sgCircle(c, a + 0.2 * u))
-
+private let sgCosmosStars: [SGCosmosStar] = {
     var r = SGFrameRng(3)
+    var result: [SGCosmosStar] = []
     for _ in 0 ..< 42 {
         let angle = r.next() * sgTau
-        let d = a + (0.5 + r.next() * 10.5) * u
+        let d = 0.5 + r.next() * 10.5
         let big = r.next() < 0.18
         let o = r.next()
-        let tw = 0.5 + 0.5 * sin(sgTau * o)
-        let x = c.x + d * cos(angle)
-        let y = c.y + d * sin(angle)
-        if big {
-            sgSparkle(context, x, y, (1.2 + 2.6 * tw) * u, 0.0, glow: P[5], alpha: 0.5 + 0.5 * tw)
-        } else {
-            context.setFillColor(sgColor(0xffffff, 0.35 + 0.65 * tw))
-            context.fillEllipse(in: sgCircle(CGPoint(x: x, y: y), (0.35 + 0.45 * r.next()) * u))
+        var radius: CGFloat = 0.0
+        if !big {
+            radius = 0.35 + 0.45 * r.next()
         }
+        result.append(SGCosmosStar(angle: angle, d: d, big: big, o: o, r: radius))
     }
+    return result
+}()
 
-    if look.toggle1 {
-        let pr = a + 5.0 * u
-        let center = CGPoint(x: c.x, y: c.y - pr)
+private func sgBuildCosmos(_ L: SGFrameParts) {
+    let side = L.side
+    let u = L.u
+    let c = L.c
+    let a = 38.5 * u
+    let g = L.look.g
+    let P = sgCosmosPal[max(0, min(sgCosmosPal.count - 1, L.look.palette))]
+    let neb: [UInt32] = [P[0], P[1], P[2], P[3], P[0]]
+    let colors = neb + Array(neb[1...]) + Array(neb[1...])
+    L.rot1 = sgLayerImage(side) { context in
+        let ring = CGMutablePath()
+        ring.addEllipse(in: sgCircle(c, a + 3.0 * u))
+        sgDrawBlurred(context, side: side, radius: 3.5 * u, alpha: min(1.0, 0.35 + 0.65 * g)) { l in
+            sgStrokeConic(l, path: ring, lineWidth: 12.0 * u, lineCap: .butt, center: c, rot: 0.0, colors: colors)
+        }
+        sgClearPhoto(context, center: c, radius: a)
+    }
+    L.rot2 = sgLayerImage(side) { context in
+        let ring = CGMutablePath()
+        ring.addEllipse(in: sgCircle(c, a + 2.5 * u))
+        sgDrawBlurred(context, side: side, radius: 1.2 * u) { l in
+            sgStrokeConic(l, path: ring, lineWidth: 4.0 * u, lineCap: .butt, center: c, rot: 1.0, colors: colors)
+        }
+        sgClearPhoto(context, center: c, radius: a)
+    }
+    L.over = sgLayerImage(side) { context in
+        context.setStrokeColor(sgColor(P[4], 0.75))
+        context.setLineWidth(0.7 * u)
+        context.strokeEllipse(in: sgCircle(c, a + 0.2 * u))
+    }
+    L.sprite = sgSparkleSprite(P[5])
+    // ringed planet: back half of the ring, the planet, front half
+    let ps = max(4, Int(ceil(18.0 * u)))
+    L.planetSide = CGFloat(ps)
+    L.planet = sgLayerImage(ps) { context in
+        let center = CGPoint(x: CGFloat(ps) / 2.0, y: CGFloat(ps) / 2.0)
         func ringHalf(_ start: CGFloat, _ alpha: CGFloat) {
             let path = CGMutablePath()
             let transform = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: -0.4).scaledBy(x: 6.2 * u, y: 1.9 * u)
-            path.addArc(center: .zero, radius: 1.0, startAngle: start, endAngle: start + CGFloat.pi, clockwise: false, transform: transform)
+            path.addArc(center: .zero, radius: 1.0, startAngle: start, endAngle: start + sgPi, clockwise: false, transform: transform)
             context.addPath(path)
             context.setStrokeColor(sgColor(P[9], alpha))
             context.setLineWidth(0.8 * u)
             context.strokePath()
         }
-        ringHalf(CGFloat.pi, 0.9)
+        ringHalf(sgPi, 0.9)
         context.saveGState()
         context.setShadow(offset: .zero, blur: 4.0 * u * max(0.3, g), color: sgColor(P[10]))
         context.setFillColor(sgColor(P[7]))
@@ -608,103 +923,185 @@ private func sgDrawCosmos(_ context: CGContext, side: Int, look: SGFrameLook) {
     }
 }
 
-private func sgDrawFlake(_ context: CGContext, _ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ rot: CGFloat, alpha: CGFloat, glow: CGColor) {
-    context.saveGState()
-    context.translateBy(x: x, y: y)
-    context.rotate(by: rot)
-    context.setAlpha(alpha)
-    context.setStrokeColor(sgColor(0xffffff))
-    context.setLineWidth(r * 0.22)
-    context.setLineCap(.round)
-    context.setShadow(offset: .zero, blur: r * 0.7, color: glow)
-    for _ in 0 ..< 6 {
-        context.rotate(by: sgTau / 6.0)
-        context.move(to: .zero)
-        context.addLine(to: CGPoint(x: 0.0, y: -r))
-        context.move(to: CGPoint(x: 0.0, y: -r * 0.55))
-        context.addLine(to: CGPoint(x: r * 0.28, y: -r * 0.8))
-        context.move(to: CGPoint(x: 0.0, y: -r * 0.55))
-        context.addLine(to: CGPoint(x: -r * 0.28, y: -r * 0.8))
+private func sgDrawCosmos(_ context: CGContext, _ L: SGFrameParts, _ p: CGFloat) {
+    let side = L.side
+    let u = L.u
+    let c = L.c
+    let a = 38.5 * u
+    sgDrawRotated(context, L.rot1, side: side, angle: sgTau * p / 3.0)
+    sgDrawRotated(context, L.rot2, side: side, angle: -sgTau * p / 3.0, alpha: min(1.0, 0.6 * L.look.g), blend: .plusLighter)
+    if let over = L.over {
+        sgDrawImage(context, over, side: side, blend: .normal, alpha: 1.0)
     }
-    context.strokePath()
-    context.restoreGState()
+    for i in 0 ..< sgCosmosStars.count {
+        let star = sgCosmosStars[i]
+        let tw = 0.5 + 0.5 * sin(sgTau * (CGFloat(1 + i % 3) * p + star.o))
+        let d = a + star.d * u
+        let x = c.x + d * cos(star.angle)
+        let y = c.y + d * sin(star.angle)
+        if star.big {
+            sgDrawSparkle(context, L.sprite, x, y, (1.2 + 2.6 * tw) * u, 0.0, alpha: 0.5 + 0.5 * tw)
+        } else {
+            context.setFillColor(sgColor(0xffffff, 0.35 + 0.65 * tw))
+            context.fillEllipse(in: sgCircle(CGPoint(x: x, y: y), star.r * u))
+        }
+    }
+    if L.look.toggle1 {
+        let angle = sgTau * p - sgPi / 2.0
+        let pr = a + 5.0 * u
+        sgDrawSprite(context, L.planet, center: CGPoint(x: c.x + pr * cos(angle), y: c.y + pr * sin(angle)), size: L.planetSide)
+    }
+    if L.look.toggle2 {
+        let q = (p - 0.55) / 0.2
+        if q > 0.0 && q < 1.0 {
+            let an = -2.4 + q * 0.9
+            let d = a + 9.0 * u
+            let sv = sin(sgPi * q)
+            // the tail: an arc fading in towards the head
+            context.saveGState()
+            context.setLineWidth(0.8 * u)
+            context.setLineCap(.butt)
+            let segments = 12
+            for j in 0 ..< segments {
+                let t0 = CGFloat(j) / CGFloat(segments)
+                let t1 = CGFloat(j + 1) / CGFloat(segments)
+                context.beginPath()
+                context.addArc(center: c, radius: d, startAngle: an - 0.6 + 0.6 * t0, endAngle: an - 0.6 + 0.6 * t1, clockwise: false)
+                context.setStrokeColor(sgColor(0xffffff, 0.9 * t1 * sv))
+                context.strokePath()
+            }
+            context.restoreGState()
+            sgDrawSparkle(context, L.sprite, c.x + d * cos(an), c.y + d * sin(an), 2.2 * u, 0.0, alpha: sv)
+        }
+    }
 }
 
-private func sgDrawFrost(_ context: CGContext, side: Int, look: SGFrameLook) {
-    let s = CGFloat(side)
-    let u = s / 100.0
-    let c = CGPoint(x: s / 2.0, y: s / 2.0)
+// ------------------------------------------------------------------ frost
+
+private struct SGFrostFlake {
+    let x: CGFloat
+    let off: CGFloat
+    let size: CGFloat
+}
+
+private let sgFrostFlakes: [SGFrostFlake] = {
+    var r = SGFrameRng(9)
+    var result: [SGFrostFlake] = []
+    for _ in 0 ..< 9 {
+        let x = r.next()
+        let off = r.next()
+        let size = 1.6 + r.next() * 1.8
+        result.append(SGFrostFlake(x: x, off: off, size: size))
+    }
+    return result
+}()
+
+private let sgFlakeR: CGFloat = 16.0
+private let sgFlakeSide: Int = 48
+
+private func sgFlakeSprite(glow: CGColor) -> CGImage? {
+    return sgLayerImage(sgFlakeSide) { context in
+        let m = CGFloat(sgFlakeSide) / 2.0
+        let r = sgFlakeR
+        context.translateBy(x: m, y: m)
+        context.setStrokeColor(sgColor(0xffffff))
+        context.setLineWidth(r * 0.22)
+        context.setLineCap(.round)
+        context.setShadow(offset: .zero, blur: r * 0.7, color: glow)
+        for _ in 0 ..< 6 {
+            context.rotate(by: sgTau / 6.0)
+            context.move(to: .zero)
+            context.addLine(to: CGPoint(x: 0.0, y: -r))
+            context.move(to: CGPoint(x: 0.0, y: -r * 0.55))
+            context.addLine(to: CGPoint(x: r * 0.28, y: -r * 0.8))
+            context.move(to: CGPoint(x: 0.0, y: -r * 0.55))
+            context.addLine(to: CGPoint(x: -r * 0.28, y: -r * 0.8))
+        }
+        context.strokePath()
+    }
+}
+
+private func sgBuildFrost(_ L: SGFrameParts) {
+    let side = L.side
+    let u = L.u
+    let c = L.c
     let a = 38.5 * u
     let rr = a + 1.5 * u
-    let g = look.g
-    let P = sgFrostPal[max(0, min(sgFrostPal.count - 1, look.palette))]
-
-    // cold tint on the photo edge
-    context.saveGState()
-    context.addEllipse(in: sgCircle(c, a))
-    context.clip()
-    if let gradient = sgGradient([sgColor(P[8], 0.0), sgColor(P[8], min(0.75, 0.45 * g))], [0.0, 1.0]) {
-        context.drawRadialGradient(gradient, startCenter: c, startRadius: a * 0.7, endCenter: c, endRadius: a, options: [])
-    }
-    context.restoreGState()
-
-    // ice ring
-    let ring = CGMutablePath()
-    ring.addEllipse(in: sgCircle(c, rr))
-    context.saveGState()
-    context.setShadow(offset: .zero, blur: 5.0 * u, color: sgColor(P[7], min(1.0, 0.8 * g)))
-    context.addPath(ring)
-    context.setLineWidth(3.6 * u)
-    context.setStrokeColor(sgColor(P[1]))
-    context.strokePath()
-    context.restoreGState()
-    sgStrokeConic(context, path: ring, lineWidth: 3.6 * u, lineCap: .butt, center: c, rot: 0.0, colors: Array(P[0 ..< 7]))
-    context.setStrokeColor(sgColor(P[15], 0.55))
-    context.setLineWidth(0.5 * u)
-    context.strokeEllipse(in: sgCircle(c, rr + 1.9 * u))
-
-    // frost crystals
-    var r = SGFrameRng(21)
-    context.saveGState()
-    context.setStrokeColor(sgColor(P[9], 0.95))
-    context.setLineCap(.round)
-    context.setLineWidth(0.55 * u)
-    context.setShadow(offset: .zero, blur: 1.0 * u, color: sgColor(P[10], 0.6))
-    for _ in 0 ..< 26 {
-        let angle = r.next() * sgTau
-        let len = (2.5 + r.next() * 5.0) * u
-        if look.toggle2 && angle > 3.75 && angle < 5.65 {
-            continue
-        }
-        let d0 = rr + 1.2 * u
-        let x0 = c.x + d0 * cos(angle)
-        let y0 = c.y + d0 * sin(angle)
-        let dx = cos(angle)
-        let dy = sin(angle)
-        context.move(to: CGPoint(x: x0, y: y0))
-        context.addLine(to: CGPoint(x: x0 + dx * len, y: y0 + dy * len))
-        for sign in [1.0, -1.0] as [CGFloat] {
-            let bx = x0 + dx * len * 0.5
-            let by = y0 + dy * len * 0.5
-            let ba = angle + sign * 0.7
-            context.move(to: CGPoint(x: bx, y: by))
-            context.addLine(to: CGPoint(x: bx + cos(ba) * len * 0.4, y: by + sin(ba) * len * 0.4))
+    let g = L.look.g
+    let P = sgFrostPal[max(0, min(sgFrostPal.count - 1, L.look.palette))]
+    let cap = L.look.toggle2
+    // under: cold tint on the photo edge
+    L.under = sgLayerImage(side) { context in
+        context.addEllipse(in: sgCircle(c, a))
+        context.clip()
+        if let gradient = sgGradient([sgColor(P[8], 0.0), sgColor(P[8], min(0.75, 0.45 * g))], [0.0, 1.0]) {
+            context.drawRadialGradient(gradient, startCenter: c, startRadius: a * 0.7, endCenter: c, endRadius: a, options: [])
         }
     }
-    context.strokePath()
-    context.restoreGState()
+    // rotating ice ring with its glow
+    L.rot1 = sgLayerImage(side) { context in
+        let ring = CGMutablePath()
+        ring.addEllipse(in: sgCircle(c, rr))
+        if g > 0.01 {
+            context.saveGState()
+            context.setShadow(offset: .zero, blur: 5.0 * u, color: sgColor(P[7], min(1.0, 0.8 * g)))
+            context.addPath(ring)
+            context.setLineWidth(3.6 * u)
+            context.setStrokeColor(sgColor(P[1]))
+            context.strokePath()
+            context.restoreGState()
+        }
+        sgStrokeConic(context, path: ring, lineWidth: 3.6 * u, lineCap: .butt, center: c, rot: 0.0, colors: Array(P[0 ..< 7]))
+    }
+    // over: outline, crystals, snow cap, icicles
+    L.over = sgLayerImage(side) { context in
+        context.setStrokeColor(sgColor(P[15], 0.55))
+        context.setLineWidth(0.5 * u)
+        context.strokeEllipse(in: sgCircle(c, rr + 1.9 * u))
 
-    if look.toggle2 {
+        var r = SGFrameRng(21)
+        context.saveGState()
+        context.setStrokeColor(sgColor(P[9], 0.95))
+        context.setLineCap(.round)
+        context.setLineWidth(0.55 * u)
+        context.setShadow(offset: .zero, blur: 1.0 * u, color: sgColor(P[10], 0.6))
+        for _ in 0 ..< 26 {
+            let angle = r.next() * sgTau
+            let len = (2.5 + r.next() * 5.0) * u
+            if cap && angle > 3.75 && angle < 5.65 {
+                continue
+            }
+            let d0 = rr + 1.2 * u
+            let x0 = c.x + d0 * cos(angle)
+            let y0 = c.y + d0 * sin(angle)
+            let dx = cos(angle)
+            let dy = sin(angle)
+            context.move(to: CGPoint(x: x0, y: y0))
+            context.addLine(to: CGPoint(x: x0 + dx * len, y: y0 + dy * len))
+            for sign in [1.0, -1.0] as [CGFloat] {
+                let bx = x0 + dx * len * 0.5
+                let by = y0 + dy * len * 0.5
+                let ba = angle + sign * 0.7
+                context.move(to: CGPoint(x: bx, y: by))
+                context.addLine(to: CGPoint(x: bx + cos(ba) * len * 0.4, y: by + sin(ba) * len * 0.4))
+            }
+        }
+        context.strokePath()
+        context.restoreGState()
+
+        if !cap {
+            return
+        }
         // snow cap: union of blobs along the top arc, then icicles over the photo
-        let a0 = CGFloat.pi * 1.2
-        let a1 = CGFloat.pi * 1.8
+        let a0 = sgPi * 1.2
+        let a1 = sgPi * 1.8
         func capPath(_ scale: CGFloat, _ dy: CGFloat) -> CGPath {
             var rc = SGFrameRng(4)
             let path = CGMutablePath()
             for i in 0 ... 11 {
                 let k = CGFloat(i) / 11.0
                 let angle = a0 + (a1 - a0) * k
-                let wave: CGFloat = 3.2 * sin(CGFloat.pi * k)
+                let wave: CGFloat = 3.2 * sin(sgPi * k)
                 let br: CGFloat = (2.6 + wave + rc.next() * 0.8) * u
                 let d = rr + 1.2 * u + 0.4 * br
                 path.addEllipse(in: sgCircle(CGPoint(x: c.x + d * cos(angle), y: c.y + d * sin(angle) + dy), br * scale))
@@ -726,7 +1123,7 @@ private func sgDrawFrost(_ context: CGContext, side: Int, look: SGFrameLook) {
         context.restoreGState()
         let icicles: [(CGFloat, CGFloat)] = [(1.32, 4.5), (1.42, 6.5), (1.5, 3.5), (1.57, 7.5), (1.66, 5.0), (1.73, 3.5)]
         for (k, len) in icicles {
-            let angle = CGFloat.pi * k
+            let angle = sgPi * k
             let x = c.x + (rr - 1.5 * u) * cos(angle)
             let y = c.y + (rr - 1.5 * u) * sin(angle)
             context.saveGState()
@@ -742,136 +1139,350 @@ private func sgDrawFrost(_ context: CGContext, side: Int, look: SGFrameLook) {
             context.restoreGState()
         }
     }
+    L.sprite = sgFlakeSprite(glow: sgColor(P[16], 0.9))
+}
 
-    if look.toggle1 {
-        var rf = SGFrameRng(9)
-        let glow = sgColor(P[16], 0.9)
-        for _ in 0 ..< 9 {
-            let x0 = rf.next() * s
-            let off = rf.next()
-            let size = (1.6 + rf.next() * 1.8) * u
-            let q = off
-            let sway: CGFloat = sin(sgTau * (q + off))
-            let x: CGFloat = x0 + sway * 3.0 * u
+private func sgDrawFrost(_ context: CGContext, _ L: SGFrameParts, _ p: CGFloat) {
+    let side = L.side
+    let s = L.s
+    let u = L.u
+    let c = L.c
+    let a = 38.5 * u
+    let rr = a + 1.5 * u
+    if let under = L.under {
+        sgDrawImage(context, under, side: side, blend: .normal, alpha: 1.0)
+    }
+    sgDrawRotated(context, L.rot1, side: side, angle: sgTau * p)
+    if let over = L.over {
+        sgDrawImage(context, over, side: side, blend: .normal, alpha: 1.0)
+    }
+    if L.look.toggle2 {
+        // a drip of light running down one icicle
+        let dq = (p * 2.0).truncatingRemainder(dividingBy: 1.0)
+        let angle = sgPi * 1.57
+        let ix = c.x + (rr - 1.5 * u) * cos(angle)
+        let iy = c.y + (rr - 1.5 * u) * sin(angle)
+        context.setFillColor(sgColor(0xffffff, sin(sgPi * dq)))
+        context.fillEllipse(in: sgCircle(CGPoint(x: ix, y: iy + dq * 7.0 * u), 0.7 * u))
+    }
+    if L.look.toggle1 {
+        for flake in sgFrostFlakes {
+            let size = flake.size * u
+            let q = (p + flake.off).truncatingRemainder(dividingBy: 1.0)
+            let x = flake.x * s + sin(sgTau * (q + flake.off)) * 3.0 * u
             let y = -5.0 * u + q * (s + 10.0 * u)
             let dx = x - c.x
             let dy = y - c.y
-            if sqrt(dx * dx + dy * dy) < a - 2.0 * u {
-                continue
-            }
-            sgDrawFlake(context, x, y, size, sgTau * q / 6.0, alpha: 0.95, glow: glow)
+            let inside = sqrt(dx * dx + dy * dy) < a - 2.0 * u
+            sgDrawSprite(context, L.sprite, center: CGPoint(x: x, y: y), size: CGFloat(sgFlakeSide) * size / sgFlakeR, rotation: sgTau * q / 6.0, alpha: inside ? 140.0 / 255.0 : 242.0 / 255.0)
         }
     }
 }
 
-private func sgRenderFrameImage(_ look: SGFrameLook, pixelSide: Int) -> CGImage? {
-    guard let context = sgMakeContext(pixelSide) else {
-        return nil
+// ------------------------------------------------------------------ frames and caches
+
+// count frames of one loop (phase i / count); count 1 = the static frame (phase 0).
+private func sgRenderFrames(_ look: SGFrameLook, pixelSide: Int, count: Int) -> [CGImage] {
+    let parts = SGFrameParts(look: look, side: pixelSide, stripCount: count <= 1 ? 1 : sgFrameInfernoStrip)
+    var images: [CGImage] = []
+    for i in 0 ..< max(1, count) {
+        autoreleasepool {
+            if let context = sgMakeContext(pixelSide) {
+                parts.draw(context, phase: CGFloat(i) / CGFloat(max(1, count)))
+                if let image = context.makeImage() {
+                    images.append(image)
+                }
+            }
+        }
     }
-    switch look.style {
-    case "inferno":
-        sgDrawInferno(context, side: pixelSide, look: look)
-    case "pixel":
-        sgDrawPixel(context, side: pixelSide, look: look)
-    case "solitaire":
-        sgDrawSolitaire(context, side: pixelSide, look: look)
-    case "cosmos":
-        sgDrawCosmos(context, side: pixelSide, look: look)
-    default:
-        sgDrawFrost(context, side: pixelSide, look: look)
-    }
-    return context.makeImage()
+    return images
 }
 
-private let sgFrameCache = NSCache<NSString, UIImage>()
-private let sgFrameQueue = DispatchQueue(label: "org.staticgram.avatarFrames", qos: .userInitiated)
+private final class SGFrameImages {
+    let images: [CGImage]
+
+    init(_ images: [CGImage]) {
+        self.images = images
+    }
+}
+
+private let sgFrameCache: NSCache<NSString, SGFrameImages> = {
+    let cache = NSCache<NSString, SGFrameImages>()
+    cache.totalCostLimit = 64 * 1024 * 1024
+    return cache
+}()
+private let sgFramePosterQueue = DispatchQueue(label: "org.staticgram.avatarFrames", qos: .userInitiated)
+private let sgFrameAnimationQueue = DispatchQueue(label: "org.staticgram.avatarFrames.anim", qos: .utility)
+// main thread only
+private var sgFramePending: [String: [([CGImage]?) -> Void]] = [:]
+
+// Cached frames of a look (main thread); nil = rendering, completion is called on the main thread.
+private func sgFrameImages(_ look: SGFrameLook, pixelSide: Int, count: Int, key: String, completion: @escaping ([CGImage]?) -> Void) -> [CGImage]? {
+    if let cached = sgFrameCache.object(forKey: key as NSString) {
+        return cached.images
+    }
+    if sgFramePending[key] != nil {
+        sgFramePending[key]?.append(completion)
+        return nil
+    }
+    sgFramePending[key] = [completion]
+    let queue = count <= 1 ? sgFramePosterQueue : sgFrameAnimationQueue
+    queue.async {
+        let images = sgRenderFrames(look, pixelSide: pixelSide, count: count)
+        let box = SGFrameImages(images)
+        let cost = max(1, images.count * pixelSide * pixelSide * 4)
+        DispatchQueue.main.async {
+            if !box.images.isEmpty {
+                sgFrameCache.setObject(box, forKey: key as NSString, cost: cost)
+            }
+            let callbacks = sgFramePending.removeValue(forKey: key) ?? []
+            for callback in callbacks {
+                callback(box.images.isEmpty ? nil : box.images)
+            }
+        }
+    }
+    return nil
+}
 
 // Box side (points) of the frame around a photo of the given diameter.
 func sgAvatarFrameBoxSide(style: String, photoDiameter: CGFloat) -> CGFloat {
     return ceil(photoDiameter * 0.5 * 100.0 / sgAvatarU(style))
 }
 
-private func sgAvatarFramePixelSide(_ side: CGFloat) -> Int {
-    return max(16, min(1200, Int(ceil(side * UIScreenScale))))
-}
+// ------------------------------------------------------------------ view and the shared display link
 
-func sgAvatarFrameKey(_ frame: SGAvatarFrame, side: CGFloat) -> String {
-    return "\(SGFrameLook(frame).key)|\(sgAvatarFramePixelSide(side))"
-}
+final class SGAvatarFrameView: UIView {
+    private var look: SGFrameLook?
+    private var posterKey: String?
+    private var animKey: String?
+    private var animSide: Int = 0
+    private var poster: CGImage?
+    private var frames: [CGImage]?
+    private var framesRequested = false
+    private var shownIndex: Int = -1
+    fileprivate private(set) var isAnimating = false
 
-func sgAvatarFrameImage(_ frame: SGAvatarFrame, side: CGFloat, key: String, completion: @escaping (UIImage?) -> Void) -> UIImage? {
-    if let image = sgFrameCache.object(forKey: key as NSString) {
-        return image
-    }
-    let look = SGFrameLook(frame)
-    let pixelSide = sgAvatarFramePixelSide(side)
-    sgFrameQueue.async {
-        var image: UIImage?
-        if let cached = sgFrameCache.object(forKey: key as NSString) {
-            image = cached
-        } else if let cgImage = sgRenderFrameImage(look, pixelSide: pixelSide) {
-            let rendered = UIImage(cgImage: cgImage, scale: CGFloat(pixelSide) / max(1.0, side), orientation: .up)
-            sgFrameCache.setObject(rendered, forKey: key as NSString)
-            image = rendered
-        }
-        let result = image
-        DispatchQueue.main.async {
-            completion(result)
-        }
-    }
-    return nil
-}
-
-extension AvatarNode {
-    func sgCurrentAvatarFrame() -> SGAvatarFrame? {
-        guard self.storyStats == nil, self.storyPresentationParams != nil, let peerId = self.sgFramePeerId else {
-            return nil
-        }
-        if self.bounds.width < 16.0 {
-            return nil
-        }
-        return sgAvatarFrame(peerId)
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.isUserInteractionEnabled = false
+        self.layer.contentsGravity = .resize
     }
 
-    // Photo scale while a frame is shown: the same room a story ring takes.
-    func sgFrameAvatarScale(size: CGSize, lineWidth: CGFloat) -> CGFloat {
-        if size.width <= 0.0 || self.sgCurrentAvatarFrame() == nil {
-            return 1.0
-        }
-        return max(0.75, (size.width - lineWidth * 4.0) / size.width)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 
-    func sgUpdateFrame(size: CGSize, lineWidth: CGFloat) {
-        guard size.width > 0.0, let frameInfo = self.sgCurrentAvatarFrame() else {
-            if let frameView = self.sgFrameView {
-                self.sgFrameView = nil
-                frameView.removeFromSuperview()
-            }
-            self.sgFrameKey = nil
-            return
-        }
-        let scale = self.sgFrameAvatarScale(size: size, lineWidth: lineWidth)
-        let side = sgAvatarFrameBoxSide(style: frameInfo.style, photoDiameter: size.width * scale)
-        let frameView: UIImageView
-        if let current = self.sgFrameView {
-            frameView = current
-        } else {
-            frameView = UIImageView()
-            frameView.isUserInteractionEnabled = false
-            frameView.contentMode = .scaleToFill
-            self.sgFrameView = frameView
-            self.view.insertSubview(frameView, aboveSubview: self.contentNode.view)
-        }
-        frameView.frame = CGRect(x: (size.width - side) * 0.5, y: (size.height - side) * 0.5, width: side, height: side)
-        let key = sgAvatarFrameKey(frameInfo, side: side)
-        if self.sgFrameKey != key {
-            self.sgFrameKey = key
-            frameView.image = sgAvatarFrameImage(frameInfo, side: side, key: key, completion: { [weak self, weak frameView] image in
-                guard let self, let frameView, self.sgFrameKey == key else {
+    // pixelSide: the frame box in pixels at the screen scale.
+    func update(look: SGFrameLook, pixelSide: Int) {
+        self.look = look
+        let posterKey = "\(look.key)|\(pixelSide)"
+        if self.posterKey != posterKey {
+            self.posterKey = posterKey
+            let cached = sgFrameImages(look, pixelSide: pixelSide, count: 1, key: posterKey, completion: { [weak self] images in
+                guard let self = self, self.posterKey == posterKey else {
                     return
                 }
-                frameView.image = image
+                self.poster = images?.first
+                self.refreshContents()
             })
+            self.poster = cached?.first
+        }
+        let animSide = min(sgFrameAnimMaxSide, max(16, (pixelSide + 7) / 8 * 8))
+        let animKey = "\(look.key)|a\(animSide)"
+        if self.animKey != animKey {
+            self.animKey = animKey
+            self.animSide = animSide
+            self.frames = nil
+            self.framesRequested = false
+            if self.isAnimating {
+                self.requestFrames()
+            }
+        }
+        self.refreshContents()
+        SGAvatarFrameAnimator.shared.viewChanged(self)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        SGAvatarFrameAnimator.shared.viewChanged(self)
+    }
+
+    fileprivate var wantsAnimation: Bool {
+        return self.window != nil && (self.look?.anim ?? false)
+    }
+
+    fileprivate func setAnimating(_ value: Bool) {
+        if self.isAnimating == value {
+            return
+        }
+        self.isAnimating = value
+        if value {
+            self.requestFrames()
+        }
+        self.refreshContents()
+    }
+
+    private func requestFrames() {
+        guard self.frames == nil, !self.framesRequested, let look = self.look, let animKey = self.animKey else {
+            return
+        }
+        self.framesRequested = true
+        let cached = sgFrameImages(look, pixelSide: self.animSide, count: look.frameCount, key: animKey, completion: { [weak self] images in
+            guard let self = self, self.animKey == animKey else {
+                return
+            }
+            self.frames = images
+            self.refreshContents()
+        })
+        if let cached = cached {
+            self.frames = cached
+        }
+    }
+
+    fileprivate func tick(time: Double) {
+        guard self.isAnimating, let frames = self.frames, !frames.isEmpty, let look = self.look else {
+            return
+        }
+        let loop = (time * look.speed).truncatingRemainder(dividingBy: sgFrameLoopSeconds) / sgFrameLoopSeconds
+        let index = min(frames.count - 1, max(0, Int(loop * Double(frames.count))))
+        if index != self.shownIndex {
+            self.shownIndex = index
+            self.layer.contents = frames[index]
+        }
+    }
+
+    private func refreshContents() {
+        self.shownIndex = -1
+        if self.isAnimating, let frames = self.frames, !frames.isEmpty {
+            self.tick(time: CACurrentMediaTime())
+        } else {
+            self.layer.contents = self.poster ?? self.frames?.first
+        }
+    }
+
+    // In a window, not hidden and inside the window bounds.
+    fileprivate func isOnScreen() -> Bool {
+        guard let window = self.window, !self.bounds.isEmpty else {
+            return false
+        }
+        var current: UIView? = self
+        while let view = current {
+            if view.isHidden || view.alpha < 0.01 {
+                return false
+            }
+            current = view.superview
+        }
+        return window.bounds.intersects(self.convert(self.bounds, to: window))
+    }
+}
+
+private final class SGWeakFrameView {
+    weak var view: SGAvatarFrameView?
+
+    init(_ view: SGAvatarFrameView) {
+        self.view = view
+    }
+}
+
+private final class SGAvatarFrameAnimator: NSObject {
+    static let shared = SGAvatarFrameAnimator()
+
+    private var views: [SGWeakFrameView] = []
+    private var displayLink: CADisplayLink?
+    private var ticks: Int = 0
+    private var needsSlots = true
+    private var observers: [NSObjectProtocol] = []
+
+    override init() {
+        super.init()
+        let center = NotificationCenter.default
+        self.observers.append(center.addObserver(forName: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+            self?.motionChanged()
+        }))
+        self.observers.append(center.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+            self?.motionChanged()
+        }))
+    }
+
+    private var motionAllowed: Bool {
+        return !ProcessInfo.processInfo.isLowPowerModeEnabled && !UIAccessibility.isReduceMotionEnabled
+    }
+
+    func viewChanged(_ view: SGAvatarFrameView) {
+        let index = self.views.firstIndex(where: { $0.view === view })
+        if view.wantsAnimation {
+            if index == nil {
+                self.views.append(SGWeakFrameView(view))
+            }
+        } else {
+            if let index = index {
+                self.views.remove(at: index)
+            }
+            view.setAnimating(false)
+        }
+        self.needsSlots = true
+        self.updateLink()
+    }
+
+    private func motionChanged() {
+        self.needsSlots = true
+        if !self.motionAllowed {
+            for item in self.views {
+                item.view?.setAnimating(false)
+            }
+        }
+        self.updateLink()
+    }
+
+    private func updateLink() {
+        self.views.removeAll(where: { $0.view == nil })
+        if !self.views.isEmpty && self.motionAllowed {
+            if let displayLink = self.displayLink {
+                displayLink.isPaused = false
+            } else {
+                let displayLink = CADisplayLink(target: self, selector: #selector(self.displayLinkEvent(_:)))
+                if #available(iOS 15.0, *) {
+                    displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 15.0, maximum: 30.0, preferred: 30.0)
+                } else {
+                    displayLink.preferredFramesPerSecond = 30
+                }
+                displayLink.add(to: RunLoop.main, forMode: RunLoop.Mode.common)
+                self.displayLink = displayLink
+            }
+        } else {
+            self.displayLink?.isPaused = true
+        }
+    }
+
+    // At most sgFrameMaxAnimated visible views animate, in registration order.
+    private func assignSlots() {
+        self.views.removeAll(where: { $0.view == nil })
+        var count = 0
+        for item in self.views {
+            guard let view = item.view else {
+                continue
+            }
+            let animate = count < sgFrameMaxAnimated && view.wantsAnimation && view.isOnScreen()
+            if animate {
+                count += 1
+            }
+            view.setAnimating(animate)
+        }
+    }
+
+    @objc private func displayLinkEvent(_ displayLink: CADisplayLink) {
+        if !self.motionAllowed || self.views.isEmpty {
+            self.motionChanged()
+            return
+        }
+        self.ticks += 1
+        if self.needsSlots || self.ticks % 15 == 0 {
+            self.needsSlots = false
+            self.assignSlots()
+        }
+        let time = CACurrentMediaTime()
+        for item in self.views {
+            item.view?.tick(time: time)
         }
     }
 }

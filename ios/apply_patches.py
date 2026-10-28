@@ -382,7 +382,7 @@ else:
 # Version bump.
 with open(path("versions.json")) as f:
     versions = json.load(f)
-versions["app"] = os.environ.get("SG_APP_VERSION", "12.9.11")
+versions["app"] = os.environ.get("SG_APP_VERSION", "12.9.12")
 with open(path("versions.json"), "w") as f:
     json.dump(versions, f, indent=4)
 print(f"[patch] versions.json app = {versions['app']}")
@@ -1023,23 +1023,26 @@ sg_badge_insert("submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode
                 "    currentCredibilityIcon = (.animation(content: .customEmoji(fileId: sgBadgeId), size: CGSize(width: 20.0, height: 20.0), placeholderColor: incoming ? item.presentationData.theme.theme.chat.message.incoming.mediaPlaceholderColor : item.presentationData.theme.theme.chat.message.outgoing.mediaPlaceholderColor, themeColor: color.withMultipliedAlpha(0.4), loopMode: .count(2)), nil)\n"
                 "}}", 1)
 
-# ---------------------------------------------------------------- 4r. avatar frames (Android AvatarFrames, static)
+# ---------------------------------------------------------------- 4r. avatar frames (Android AvatarFrames, animated)
 # inferno / pixel / solitaire / cosmos / frost with their settings from the same badges list ("frame",
-# "frame_params"), drawn once per look and size with CoreGraphics (assets/StaticGramAvatarFrames.swift, first
-# frame of the Android animation). Only AvatarNodes that can show a story ring get a frame (chat list, profile,
+# "frame_params"), drawn with CoreGraphics (assets/StaticGramAvatarFrames.swift): a static frame per look and
+# size plus a cached loop of frames that one shared 30 fps display link plays in at most 6 visible avatars
+# (speed param; anim=0, Low Power Mode and Reduce Motion stay static). AvatarNode glue in
+# assets/StaticGramAvatarFramesNode.swift. Only AvatarNodes that can show a story ring get a frame (chat list, profile,
 # contacts, members, chat avatars) and only while no story ring is shown (the ring wins); the photo shrinks by
 # the story ring's room. No frame for override images (Saved Messages, deleted account, replies).
 AVN = "submodules/AvatarNode/Sources/AvatarNode.swift"
-shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramAvatarFrames.swift"),
-                path("submodules/AvatarNode/Sources/StaticGramAvatarFrames.swift"))
+for sg_frames_file in ("StaticGramAvatarFrames.swift", "StaticGramAvatarFramesNode.swift"):
+    shutil.copyfile(os.path.join(PATCHES, "assets", sg_frames_file),
+                    path("submodules/AvatarNode/Sources/" + sg_frames_file))
+    print(f"[patch] AvatarNode/Sources/{sg_frames_file} added")
 replace(AVN,
         "    public private(set) var storyStats: StoryStats?\n",
         "    public private(set) var storyStats: StoryStats?\n"
         "    \n"
         "    // StaticGram: avatar frame, see StaticGramAvatarFrames.swift\n"
         "    var sgFramePeerId: EnginePeer.Id?\n"
-        "    var sgFrameView: UIImageView?\n"
-        "    var sgFrameKey: String?\n"
+        "    var sgFrameView: SGAvatarFrameView?\n"
         "    \n"
         "    private func sgSetFramePeer(_ peerId: EnginePeer.Id?) {\n"
         "        if self.sgFramePeerId != peerId {\n"

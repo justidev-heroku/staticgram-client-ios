@@ -57,6 +57,15 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
+      - name: Typecheck avatar frames
+        run: |
+          # fails in seconds instead of after the Bazel build (AvatarNode builds with -warnings-as-errors)
+          T=$(mktemp -d)
+          sed -e '/^import Display$/d' -e '/^import TelegramCore$/d' sg/ios/assets/StaticGramAvatarFramesNode.swift > "$T/StaticGramAvatarFramesNode.swift"
+          xcrun --sdk iphoneos swiftc -typecheck -warnings-as-errors -swift-version 5 \
+            -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios13.0 \
+            sg/ios/assets/StaticGramAvatarFrames.swift "$T/StaticGramAvatarFramesNode.swift" sg/ios/ci/avatar_frames_stubs.swift
+
       - name: Clone Telegram-iOS ${{ env.TG_TAG }}
         run: |
           git clone --depth 1 --branch "$TG_TAG" https://github.com/TelegramMessenger/Telegram-iOS.git tg
