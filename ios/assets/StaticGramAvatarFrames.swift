@@ -4,7 +4,7 @@ import CoreImage
 import QuartzCore
 
 // StaticGram: avatar frames (Android AvatarFrames / FrameRenderer, frames-demo/CONTRACT.md), animated.
-// Styles inferno / pixel / solitaire / cosmos / frost with their settings (palette, metal, gem, gempos,
+// Styles inferno / pixel / solitaire / cosmos / frost and the v3 neko / angel / devil with their settings (palette, metal, gem, gempos,
 // toggles, glow, speed, anim), drawn with CoreGraphics in a 100u box around a photo of sgAvatarU(style) u
 // radius. Everything blurred or shadowed is pre-rendered once per look and size (static layers, rotating
 // layers, the 16-frame inferno flame strip, sprites); a loop of frames (3 s at speed 1, 48 frames, pixel art
@@ -46,6 +46,9 @@ private let sgMetals: [String] = ["platinum", "gold", "rose", "black"]
 private let sgGems: [String] = ["diamond", "ruby", "emerald", "sapphire", "amethyst", "none"]
 private let sgCosmosPalettes: [String] = ["violet", "blue", "red", "teal", "gold"]
 private let sgFrostPalettes: [String] = ["ice", "snow", "aurora", "rose"]
+private let sgNekoPalettes: [String] = ["pink", "black", "white", "ginger", "lilac"]
+private let sgAngelPalettes: [String] = ["gold", "silver", "rose", "sky"]
+private let sgDevilPalettes: [String] = ["red", "purple", "black", "green"]
 
 private let sgInfernoPal: [[UInt32]] = [
     [0xff2800, 0xc81400, 0x780000, 0xff7800, 0xff5000, 0xff3c00, 0xfff096, 0xffbe28, 0xff8c00, 0xff6e00, 0xffd36b, 0xfff3c4, 0xffb347, 0xfff1a8, 0xff7b00],
@@ -97,6 +100,8 @@ private func sgAvatarU(_ style: String) -> CGFloat {
         return 10.4 * 100.0 / 30.0
     case "solitaire":
         return 40.5
+    case "neko", "angel", "devil":
+        return sgV3AvatarU
     default:
         return 38.5
     }
@@ -142,6 +147,18 @@ struct SGFrameLook {
             self.palette = index("palette", sgCosmosPalettes)
             self.toggle1 = flag("planet")
             self.toggle2 = flag("meteors")
+        case "neko":
+            self.palette = index("palette", sgNekoPalettes)
+            self.toggle1 = flag("whiskers")
+            self.toggle2 = flag("paw")
+        case "angel":
+            self.palette = index("palette", sgAngelPalettes)
+            self.toggle1 = flag("wings")
+            self.toggle2 = flag("sparkle")
+        case "devil":
+            self.palette = index("palette", sgDevilPalettes)
+            self.toggle1 = flag("tail")
+            self.toggle2 = flag("pulse")
         default:
             self.palette = index("palette", sgFrostPalettes)
             self.toggle1 = flag("snow")
@@ -386,6 +403,9 @@ private final class SGFrameParts {
     var metalClip: CGPath?
     var facets: [CGPath] = []
     var jewel: CGPoint = .zero
+    var earOuter: CGPath?
+    var earInner: CGPath?
+    var halo: CGImage?
 
     init(look: SGFrameLook, side: Int, stripCount: Int) {
         self.look = look
@@ -402,6 +422,12 @@ private final class SGFrameParts {
             sgBuildSolitaire(self)
         case "cosmos":
             sgBuildCosmos(self)
+        case "neko":
+            sgBuildNeko(self)
+        case "angel":
+            sgBuildAngel(self)
+        case "devil":
+            sgBuildDevil(self)
         default:
             sgBuildFrost(self)
         }
@@ -418,6 +444,12 @@ private final class SGFrameParts {
             sgDrawSolitaire(context, self, p)
         case "cosmos":
             sgDrawCosmos(context, self, p)
+        case "neko":
+            sgDrawNeko(context, self, p)
+        case "angel":
+            sgDrawAngel(context, self, p)
+        case "devil":
+            sgDrawDevil(context, self, p)
         default:
             sgDrawFrost(context, self, p)
         }
@@ -1176,6 +1208,349 @@ private func sgDrawFrost(_ context: CGContext, _ L: SGFrameParts, _ p: CGFloat) 
             let inside = sqrt(dx * dx + dy * dy) < a - 2.0 * u
             sgDrawSprite(context, L.sprite, center: CGPoint(x: x, y: y), size: CGFloat(sgFlakeSide) * size / sgFlakeR, rotation: sgTau * q / 6.0, alpha: inside ? 140.0 / 255.0 : 242.0 / 255.0)
         }
+    }
+}
+
+// ------------------------------------------------------------------ v3 shared (neko / angel / devil, frames-v3/frames.js)
+
+// Photo radius of the v3 styles: smaller, so ears, halo, wings and horns fit the box.
+private let sgV3AvatarU: CGFloat = 34.0
+
+private func sgV3Palette(_ palettes: [[UInt32]], _ index: Int) -> [UInt32] {
+    return palettes[max(0, min(palettes.count - 1, index))]
+}
+
+// A stroked circle with an optional glow (Android FrameRenderer.glowRing).
+private func sgGlowRing(_ L: SGFrameParts, r: CGFloat, width: CGFloat, color: UInt32, glow: UInt32, glowBlur: CGFloat) -> CGImage? {
+    let g = L.look.g
+    let c = L.c
+    return sgLayerImage(L.side) { context in
+        if g > 0.01 {
+            context.setShadow(offset: .zero, blur: glowBlur * g, color: sgColor(glow, min(1.0, 0.7 * g)))
+        }
+        context.setLineWidth(width)
+        context.setStrokeColor(sgColor(color))
+        context.strokeEllipse(in: sgCircle(c, r))
+    }
+}
+
+// ------------------------------------------------------------------ v3 neko
+
+// ear, ring (ear edge), inner ear / paw pads, glow, whiskers, light-theme outline
+private let sgNekoPal: [[UInt32]] = [
+    [0x2b2b33, 0xffb3d1, 0xff9ec4, 0xff96c8, 0xffe1ee, 0xd06a96],
+    [0x16161a, 0x4a4a56, 0xff9ec4, 0x9a9ab4, 0xd8d8e6, 0x2a2a32],
+    [0xf6f6f8, 0xffffff, 0xffc4d8, 0xffffff, 0xffffff, 0x9a9aa6],
+    [0xe07a26, 0xffb066, 0xffd0a8, 0xff9a3c, 0xfff0dc, 0xb05a14],
+    [0x7a5ac4, 0xc9b3ff, 0xf0c8ff, 0xb08cff, 0xf4ecff, 0x6a4ab4]
+]
+
+private func sgNekoEarPath(_ u: CGFloat, inner: Bool) -> CGPath {
+    let path = CGMutablePath()
+    if inner {
+        path.move(to: CGPoint(x: -5.0 * u, y: 1.0 * u))
+        path.addQuadCurve(to: CGPoint(x: 1.0 * u, y: -11.0 * u), control: CGPoint(x: -2.0 * u, y: -9.0 * u))
+        path.addQuadCurve(to: CGPoint(x: 5.5 * u, y: 1.0 * u), control: CGPoint(x: 5.0 * u, y: -5.0 * u))
+    } else {
+        path.move(to: CGPoint(x: -10.0 * u, y: 3.0 * u))
+        path.addQuadCurve(to: CGPoint(x: 1.0 * u, y: -17.0 * u), control: CGPoint(x: -4.0 * u, y: -14.0 * u))
+        path.addQuadCurve(to: CGPoint(x: 10.0 * u, y: 3.0 * u), control: CGPoint(x: 7.0 * u, y: -8.0 * u))
+    }
+    path.closeSubpath()
+    return path
+}
+
+private func sgBuildNeko(_ L: SGFrameParts) {
+    let u = L.u
+    let c = L.c
+    let a = sgV3AvatarU * u
+    let P = sgV3Palette(sgNekoPal, L.look.palette)
+    L.rot1 = sgGlowRing(L, r: a + 1.6 * u, width: 2.4 * u, color: P[1], glow: P[3], glowBlur: 3.0 * u)
+    let whiskers = L.look.toggle1
+    L.over = sgLayerImage(L.side) { context in
+        if whiskers {
+            context.setLineCap(.round)
+            context.setLineWidth(0.8 * u)
+            context.setStrokeColor(sgColor(P[4]))
+            for s in [-1.0, 1.0] as [CGFloat] {
+                for k in [-1.0, 0.0, 1.0] as [CGFloat] {
+                    context.move(to: CGPoint(x: c.x + s * (a + 3.0 * u), y: c.y + 4.0 * u + k * 3.0 * u))
+                    context.addLine(to: CGPoint(x: c.x + s * (a + 10.0 * u), y: c.y + 3.0 * u + k * 4.5 * u))
+                }
+            }
+            context.strokePath()
+        }
+    }
+    L.earOuter = sgNekoEarPath(u, inner: false)
+    L.earInner = sgNekoEarPath(u, inner: true)
+}
+
+private func sgDrawNeko(_ context: CGContext, _ L: SGFrameParts, _ p: CGFloat) {
+    let side = L.side
+    let u = L.u
+    let c = L.c
+    let a = sgV3AvatarU * u
+    let P = sgV3Palette(sgNekoPal, L.look.palette)
+    // the right ear twitches twice per loop
+    let tw = pow(max(0.0, sin(sgTau * p * 2.0)), 8.0) * 0.25
+    if let earOuter = L.earOuter, let earInner = L.earInner {
+        for s in [-1.0, 1.0] as [CGFloat] {
+            let base = -sgPi / 2.0 + s * 0.62
+            context.saveGState()
+            context.translateBy(x: c.x + a * cos(base), y: c.y + a * sin(base))
+            context.rotate(by: base + sgPi / 2.0 + (s > 0.0 ? tw : 0.0))
+            context.addPath(earOuter)
+            context.setFillColor(sgColor(P[0]))
+            context.fillPath()
+            context.addPath(earOuter)
+            context.setLineWidth(1.4 * u)
+            context.setStrokeColor(sgColor(P[1]))
+            context.strokePath()
+            context.addPath(earInner)
+            context.setFillColor(sgColor(P[2]))
+            context.fillPath()
+            context.restoreGState()
+        }
+    }
+    if let rot1 = L.rot1 {
+        sgDrawImage(context, rot1, side: side, blend: .normal, alpha: 1.0)
+    }
+    if let over = L.over {
+        sgDrawImage(context, over, side: side, blend: .normal, alpha: 1.0)
+    }
+    if L.look.toggle2 {
+        let py = c.y + a + 2.5 * u + sin(sgTau * p) * 0.6 * u
+        context.setFillColor(sgColor(0x000000, 0.5))
+        context.fillEllipse(in: CGRect(x: c.x - 5.4 * u, y: py - 3.6 * u, width: 10.8 * u, height: 8.2 * u))
+        context.setFillColor(sgColor(0xffffff))
+        context.fillEllipse(in: CGRect(x: c.x - 5.0 * u, y: py - 4.0 * u, width: 10.0 * u, height: 8.0 * u))
+        context.setFillColor(sgColor(P[2]))
+        context.fillEllipse(in: CGRect(x: c.x - 2.2 * u, y: py - 0.9 * u, width: 4.4 * u, height: 3.4 * u))
+        context.fillEllipse(in: sgCircle(CGPoint(x: c.x - 2.6 * u, y: py - 2.2 * u), 0.9 * u))
+        context.fillEllipse(in: sgCircle(CGPoint(x: c.x, y: py - 2.8 * u), 0.9 * u))
+        context.fillEllipse(in: sgCircle(CGPoint(x: c.x + 2.6 * u, y: py - 2.2 * u), 0.9 * u))
+    }
+}
+
+// ------------------------------------------------------------------ v3 angel
+
+// halo light, halo mid, halo glow, ring, wing edge
+private let sgAngelPal: [[UInt32]] = [
+    [0xfff6c9, 0xffcf33, 0xffd84d, 0xfff4c2, 0xd9e4ff],
+    [0xffffff, 0xb9c0cc, 0xe6ecf5, 0xf2f4f7, 0xd2d8e2],
+    [0xffe6ef, 0xff8fb8, 0xffb3cf, 0xffe0ea, 0xffd6e6],
+    [0xe6f6ff, 0x6cbcff, 0x9fd8ff, 0xdff2ff, 0xcfe8ff]
+]
+
+private func sgAngelWing(_ L: SGFrameParts, _ s: CGFloat, _ P: [UInt32]) -> CGImage? {
+    let u = L.u
+    let c = L.c
+    let g = L.look.g
+    return sgLayerImage(L.side) { context in
+        context.translateBy(x: c.x + s * (sgV3AvatarU - 3.0) * u, y: c.y - 4.0 * u)
+        for i in 0 ..< 4 {
+            let k = CGFloat(i)
+            context.saveGState()
+            context.translateBy(x: s * (5.0 + k * 3.2) * u, y: (-4.0 + k * 3.4) * u)
+            context.rotate(by: s * (0.5 + k * 0.25))
+            let half = (9.5 - k * 1.4) * u
+            let rect = CGRect(x: -half, y: -3.2 * u, width: half * 2.0, height: 6.4 * u)
+            context.saveGState()
+            if g > 0.01 {
+                context.setShadow(offset: .zero, blur: 4.0 * u * g, color: sgColor(P[4], min(1.0, 0.8 * g)))
+            }
+            context.setFillColor(sgColor(0xffffff))
+            context.fillEllipse(in: rect)
+            context.restoreGState()
+            context.setLineWidth(0.5 * u)
+            context.setStrokeColor(sgColor(P[4]))
+            context.strokeEllipse(in: rect)
+            context.restoreGState()
+        }
+    }
+}
+
+private func sgBuildAngel(_ L: SGFrameParts) {
+    let u = L.u
+    let c = L.c
+    let g = L.look.g
+    let a = sgV3AvatarU * u
+    let P = sgV3Palette(sgAngelPal, L.look.palette)
+    L.rot1 = sgGlowRing(L, r: a + 1.2 * u, width: 1.2 * u, color: P[3], glow: P[2], glowBlur: 4.0 * u)
+    if L.look.toggle1 {
+        L.under = sgAngelWing(L, -1.0, P)
+        L.over = sgAngelWing(L, 1.0, P)
+    }
+    // halo centred at the box centre: drawn moved up per frame
+    L.halo = sgLayerImage(L.side) { context in
+        let rect = CGRect(x: c.x - 15.0 * u, y: c.y - 4.0 * u, width: 30.0 * u, height: 8.0 * u)
+        if g > 0.01 {
+            context.saveGState()
+            context.setShadow(offset: .zero, blur: 8.0 * u * g, color: sgColor(P[2], min(1.0, g)))
+            context.setLineWidth(2.6 * u)
+            context.setStrokeColor(sgColor(P[1]))
+            context.strokeEllipse(in: rect)
+            context.restoreGState()
+        }
+        context.saveGState()
+        context.addEllipse(in: rect)
+        context.setLineWidth(2.6 * u)
+        context.replacePathWithStrokedPath()
+        context.clip()
+        if let gradient = sgGradient([sgColor(P[1]), sgColor(P[0]), sgColor(P[1])], [0.0, 0.5, 1.0]) {
+            context.drawLinearGradient(gradient, start: CGPoint(x: c.x - 16.0 * u, y: 0.0), end: CGPoint(x: c.x + 16.0 * u, y: 0.0), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        }
+        context.restoreGState()
+    }
+    L.sprite = sgSparkleSprite(P[2])
+}
+
+private func sgDrawAngel(_ context: CGContext, _ L: SGFrameParts, _ p: CGFloat) {
+    let side = L.side
+    let u = L.u
+    let c = L.c
+    let a = sgV3AvatarU * u
+    if L.look.toggle1 {
+        // wings flap around their roots and stay outside the photo
+        let fl = sin(sgTau * p) * 0.12
+        let px = (sgV3AvatarU - 3.0) * u
+        let py = c.y - 4.0 * u
+        context.saveGState()
+        context.addRect(CGRect(x: 0.0, y: 0.0, width: L.s, height: L.s))
+        context.addEllipse(in: sgCircle(c, a))
+        context.clip(using: .evenOdd)
+        for s in [-1.0, 1.0] as [CGFloat] {
+            guard let wing = s < 0.0 ? L.under : L.over else {
+                continue
+            }
+            context.saveGState()
+            context.translateBy(x: c.x + s * px, y: py)
+            context.rotate(by: s * fl)
+            context.translateBy(x: -(c.x + s * px), y: -py)
+            sgDrawImage(context, wing, side: side, blend: .normal, alpha: 1.0)
+            context.restoreGState()
+        }
+        context.restoreGState()
+    }
+    if let rot1 = L.rot1 {
+        sgDrawImage(context, rot1, side: side, blend: .normal, alpha: 1.0)
+    }
+    let hy = c.y - a - 3.0 * u + sin(sgTau * p) * 1.2 * u
+    if let halo = L.halo {
+        context.saveGState()
+        context.translateBy(x: 0.0, y: hy - c.y)
+        sgDrawImage(context, halo, side: side, blend: .normal, alpha: 1.0)
+        context.restoreGState()
+    }
+    if L.look.toggle2 {
+        let sv = sin(sgTau * p)
+        sgDrawSparkle(context, L.sprite, c.x + 13.0 * u * cos(sgTau * p), hy + 3.5 * u * sv, 2.4 * u, 0.0, alpha: max(0.0, sv))
+    }
+}
+
+// ------------------------------------------------------------------ v3 devil
+
+// ring dark, ring bright, ring accent, horn base, horn tip, tail, glow
+private let sgDevilPal: [[UInt32]] = [
+    [0x7a0010, 0xff2a2a, 0xff7a1a, 0x8a0012, 0xff3b30, 0xd0101e, 0xff2a1a],
+    [0x3a0a5a, 0xb02aff, 0xff4fd8, 0x4a0a6a, 0xc04aff, 0x8a1ad0, 0xb02aff],
+    [0x111111, 0x5a5a62, 0xff2a2a, 0x0a0a0c, 0x55555e, 0x2a2a30, 0xff2a1a],
+    [0x0a4a10, 0x3aff4a, 0xc8ff3a, 0x0a5a14, 0x4aff5a, 0x20b030, 0x3aff4a]
+]
+
+private func sgBuildDevil(_ L: SGFrameParts) {
+    let side = L.side
+    let u = L.u
+    let c = L.c
+    let g = L.look.g
+    let a = sgV3AvatarU * u
+    let r = a + 1.8 * u
+    let P = sgV3Palette(sgDevilPal, L.look.palette)
+    // rotating fire ring
+    L.rot1 = sgLayerImage(side) { context in
+        let ring = CGMutablePath()
+        ring.addEllipse(in: sgCircle(c, r))
+        sgStrokeConic(context, path: ring, lineWidth: 2.0 * u, lineCap: .butt, center: c, rot: 0.0, colors: [P[0], P[1], P[2], P[1], P[0]])
+    }
+    // glow of the ring, pulsed by alpha
+    L.rot2 = sgLayerImage(side) { context in
+        sgDrawBlurred(context, side: side, radius: 4.0 * u) { l in
+            l.setLineWidth(3.5 * u)
+            l.setStrokeColor(sgColor(P[6], min(1.0, 0.9 * g)))
+            l.strokeEllipse(in: sgCircle(c, r))
+        }
+    }
+    // horns
+    L.over = sgLayerImage(side) { context in
+        for s in [-1.0, 1.0] as [CGFloat] {
+            context.saveGState()
+            context.translateBy(x: c.x + s * 13.0 * u, y: c.y - a + 3.0 * u)
+            let horn = CGMutablePath()
+            horn.move(to: CGPoint(x: -4.5 * u, y: 2.0 * u))
+            horn.addQuadCurve(to: CGPoint(x: s * 7.0 * u, y: -15.0 * u), control: CGPoint(x: s * -2.0 * u, y: -8.0 * u))
+            horn.addQuadCurve(to: CGPoint(x: 4.5 * u, y: 2.0 * u), control: CGPoint(x: s * 2.0 * u, y: -6.0 * u))
+            horn.closeSubpath()
+            if g > 0.01 {
+                context.saveGState()
+                context.setShadow(offset: .zero, blur: 4.0 * u * g, color: sgColor(P[6], min(1.0, 0.8 * g)))
+                context.addPath(horn)
+                context.setFillColor(sgColor(P[3]))
+                context.fillPath()
+                context.restoreGState()
+            }
+            context.saveGState()
+            context.addPath(horn)
+            context.clip()
+            if let gradient = sgGradient([sgColor(P[3]), sgColor(P[4])], [0.0, 1.0]) {
+                context.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 2.0 * u), end: CGPoint(x: s * 6.0 * u, y: -15.0 * u), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            }
+            context.restoreGState()
+            if P[3] == 0x0a0a0c {
+                context.addPath(horn)
+                context.setLineWidth(0.5 * u)
+                context.setStrokeColor(sgColor(P[6], 0.7))
+                context.strokePath()
+            }
+            context.restoreGState()
+        }
+    }
+}
+
+private func sgDrawDevil(_ context: CGContext, _ L: SGFrameParts, _ p: CGFloat) {
+    let side = L.side
+    let u = L.u
+    let c = L.c
+    let a = sgV3AvatarU * u
+    let P = sgV3Palette(sgDevilPal, L.look.palette)
+    let pulse: CGFloat = L.look.toggle2 ? 0.55 + 0.45 * (0.5 + 0.5 * sin(sgTau * p * 2.0)) : 1.0
+    if let rot2 = L.rot2 {
+        sgDrawImage(context, rot2, side: side, blend: .normal, alpha: pulse)
+    }
+    sgDrawRotated(context, L.rot1, side: side, angle: -sgTau * p)
+    if let over = L.over {
+        sgDrawImage(context, over, side: side, blend: .normal, alpha: 1.0)
+    }
+    if L.look.toggle1 {
+        // swinging tail with an arrow tip
+        let sw = sin(sgTau * p) * 2.5 * u
+        let x0 = c.x + a * 0.7
+        let y0 = c.y + a * 0.72
+        context.saveGState()
+        context.move(to: CGPoint(x: x0, y: y0))
+        context.addCurve(to: CGPoint(x: x0 + 10.0 * u + sw, y: y0 - 8.0 * u), control1: CGPoint(x: x0 + 8.0 * u, y: y0 + 10.0 * u), control2: CGPoint(x: x0 + 14.0 * u + sw, y: y0 - 2.0 * u))
+        context.setLineWidth(1.6 * u)
+        context.setLineCap(.round)
+        context.setStrokeColor(sgColor(P[5]))
+        context.strokePath()
+        context.restoreGState()
+        let tx = x0 + 10.0 * u + sw
+        let ty = y0 - 8.0 * u
+        context.move(to: CGPoint(x: tx, y: ty - 3.5 * u))
+        context.addLine(to: CGPoint(x: tx + 3.0 * u, y: ty + 1.5 * u))
+        context.addLine(to: CGPoint(x: tx - 3.0 * u, y: ty + 1.5 * u))
+        context.closePath()
+        context.setFillColor(sgColor(P[1]))
+        context.fillPath()
     }
 }
 

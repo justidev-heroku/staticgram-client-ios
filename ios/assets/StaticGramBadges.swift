@@ -4,7 +4,7 @@ import Postbox
 // StaticGram: exteraStatic badges and avatar frames (Android BadgesController / ApiBadgeSource parity).
 // Source: the public profile list GET <sg_badges_api_url>profiles (badges.staticgram.top), the same
 // JSON the Android client syncs: [{"id", "type": "USER"|"CHAT", "badge": {"documentId"}, "deleted",
-// "frame", "frame_params": {...}}]. The list is small, so it is fetched whole (no deltas), at most
+// "frame", "frame_params": {...}, "banner_id", "banner_type"}]. The list is small, so it is fetched whole (no deltas), at most
 // every 5 minutes while the UI asks for badges, and kept in UserDefaults so it is ready at launch.
 
 public let sgBadgesDidUpdateNotification = Notification.Name("StaticGramBadgesDidUpdate")
@@ -19,14 +19,30 @@ public struct SGAvatarFrame: Equatable {
     }
 }
 
+// A badge holder's profile banner: a picture or a silent looping MP4, served at <badges api>/api/v1/banners/<id>.
+public struct SGProfileBanner: Equatable {
+    public let id: String
+    public let isVideo: Bool
+
+    public init(id: String, isVideo: Bool) {
+        self.id = id
+        self.isVideo = isVideo
+    }
+
+    public var url: URL? {
+        return URL(string: "https://badges.staticgram.top/api/v1/banners/\(self.id)")
+    }
+}
+
 private final class SGBadgesStore {
     private static let url = URL(string: "https://badges.staticgram.top/api/v1/profiles")!
     private static let defaultsKey = "sg_badges_profiles_v1"
-    private static let knownFrames: Set<String> = ["inferno", "pixel", "solitaire", "cosmos", "frost"]
+    private static let knownFrames: Set<String> = ["inferno", "pixel", "solitaire", "cosmos", "frost", "neko", "angel", "devil"]
 
     private let lock = NSLock()
     private var badges: [String: Int64] = [:]
     private var frames: [Int64: SGAvatarFrame] = [:]
+    private var banners: [Int64: SGProfileBanner] = [:]
     private var nextFetch: Double = 0.0
     private var fetching = false
 
@@ -54,6 +70,7 @@ private final class SGBadgesStore {
         }
         var newBadges: [String: Int64] = [:]
         var newFrames: [Int64: SGAvatarFrame] = [:]
+        var newBanners: [Int64: SGProfileBanner] = [:]
         for item in list {
             guard let profile = item as? [String: Any], let idNumber = profile["id"] as? NSNumber else {
                 continue
@@ -77,11 +94,23 @@ private final class SGBadgesStore {
                 }
                 newFrames[id] = SGAvatarFrame(style: style, params: params)
             }
+            if !isChat, let kind = profile["banner_type"] as? String, kind == "photo" || kind == "video" {
+                var bannerId: String?
+                if let value = profile["banner_id"] as? String {
+                    bannerId = value
+                } else if let value = profile["banner_id"] as? NSNumber {
+                    bannerId = value.stringValue
+                }
+                if let bannerId, !bannerId.isEmpty, bannerId != "0", bannerId.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                    newBanners[id] = SGProfileBanner(id: bannerId, isVideo: kind == "video")
+                }
+            }
         }
         self.lock.lock()
-        let changed = newBadges != self.badges || newFrames != self.frames
+        let changed = newBadges != self.badges || newFrames != self.frames || newBanners != self.banners
         self.badges = newBadges
         self.frames = newFrames
+        self.banners = newBanners
         self.lock.unlock()
         return changed
     }
@@ -147,6 +176,17 @@ private final class SGBadgesStore {
         self.lock.unlock()
         return value
     }
+
+    func banner(_ peerId: PeerId) -> SGProfileBanner? {
+        self.refreshIfNeeded()
+        if peerId.namespace != Namespaces.Peer.CloudUser {
+            return nil
+        }
+        self.lock.lock()
+        let value = self.banners[peerId.id._internalGetInt64Value()]
+        self.lock.unlock()
+        return value
+    }
 }
 
 private let sgBadgesStore = SGBadgesStore()
@@ -159,4 +199,9 @@ public func sgBadgeFileId(_ peerId: PeerId) -> Int64? {
 // The avatar frame of a user, if any (chats and channels have none).
 public func sgAvatarFrame(_ peerId: PeerId) -> SGAvatarFrame? {
     return sgBadgesStore.frame(peerId)
+}
+
+// The profile banner of a user, if any.
+public func sgProfileBanner(_ peerId: PeerId) -> SGProfileBanner? {
+    return sgBadgesStore.banner(peerId)
 }

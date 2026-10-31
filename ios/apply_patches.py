@@ -382,7 +382,7 @@ else:
 # Version bump.
 with open(path("versions.json")) as f:
     versions = json.load(f)
-versions["app"] = os.environ.get("SG_APP_VERSION", "12.9.12")
+versions["app"] = os.environ.get("SG_APP_VERSION", "12.9.13")
 with open(path("versions.json"), "w") as f:
     json.dump(versions, f, indent=4)
 print(f"[patch] versions.json app = {versions['app']}")
@@ -1074,6 +1074,155 @@ replace(AVN,
 replace(AVN,
         "        } else {\n            transition.setScale(view: self.contentNode.view, scale: 1.0)\n            if let storyIndicator = self.storyIndicator {\n",
         "        } else {\n            transition.setScale(view: self.contentNode.view, scale: self.sgFrameAvatarScale(size: size, lineWidth: storyPresentationParams.lineWidth))\n            if let storyIndicator = self.storyIndicator {\n")
+
+# ---------------------------------------------------------------- 4s. profile banners (Android ProfileBanners)
+# A badge holder's picture or silent looping MP4 (public profile list "banner_id"/"banner_type", see
+# StaticGramBadges.swift) is drawn over the profile header background, center-cropped, under a readability
+# scrim tinted with the profile / gift color (assets/StaticGramProfileBannerView.swift, file
+# <badges api>/api/v1/banners/<id>, cached by id). A banner holder without a profile color gets the neutral
+# profile color 7 inside the header only, so the name, status and buttons are drawn white like on a colored
+# header. The gifts cover stays above the banner. Setting a banner stays on Android (badge bot "banner").
+PIH = "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift"
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramProfileBannerView.swift"),
+                path("submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/StaticGramProfileBannerView.swift"))
+print("[patch] PeerInfoScreen/Sources/StaticGramProfileBannerView.swift added")
+replace(PIH,
+        "    let backgroundCover = ComponentView<Empty>()\n",
+        "    let backgroundCover = ComponentView<Empty>()\n"
+        "    var sgBannerView: SGProfileBannerView? // StaticGram: profile banner, see 4s\n")
+
+
+def insert_after_re(rel, pattern, block, count=1):
+    text = read(rel)
+    result, n = re.subn(pattern, lambda m: m.group(0) + block, text, flags=re.S)
+    if n != count:
+        sys.exit(f"[patch] {rel}: anchor expected {count} match(es), found {n}: {pattern[:120]}")
+    write(rel, result)
+    print(f"[patch] {rel}: ok ({n})")
+
+
+insert_after_re(PIH,
+                r"    func update\(width: CGFloat, containerHeight: CGFloat, containerInset: CGFloat,[^\n]*-> CGFloat \{\n",
+                "        // StaticGram: profile banner (4s); the real colors tint its scrim\n"
+                "        let sgBanner: SGProfileBanner? = peer.flatMap { sgProfileBanner($0.id) }\n"
+                "        let sgRealProfileColor = peer?.effectiveProfileColor\n"
+                "        let sgRealEmojiStatus = peer?.emojiStatus\n"
+                "        let peer: EnginePeer? = sgBannerHeaderPeer(peer, hasBanner: sgBanner != nil)\n")
+replace(PIH,
+        "        if let profileGiftsContext, let peer {\n",
+        "        if let sgBanner, !state.isEditing, let backgroundCoverView = self.backgroundCover.view {\n"
+        "            let sgBannerView: SGProfileBannerView\n"
+        "            if let current = self.sgBannerView {\n"
+        "                sgBannerView = current\n"
+        "            } else {\n"
+        "                sgBannerView = SGProfileBannerView(frame: CGRect())\n"
+        "                self.sgBannerView = sgBannerView\n"
+        "            }\n"
+        "            if sgBannerView.superview !== self.backgroundBannerView {\n"
+        "                self.backgroundBannerView.insertSubview(sgBannerView, aboveSubview: backgroundCoverView)\n"
+        "            }\n"
+        "            var sgBannerTint: UIColor?\n"
+        "            if let sgRealEmojiStatus, case let .starGift(_, _, _, _, _, innerColor, outerColor, _, _) = sgRealEmojiStatus.content {\n"
+        "                sgBannerTint = UIColor(rgb: UInt32(bitPattern: innerColor)).mixedWith(UIColor(rgb: UInt32(bitPattern: outerColor)), alpha: 0.5)\n"
+        "            } else if let sgRealProfileColor {\n"
+        "                sgBannerTint = self.context.peerNameColors.getProfile(sgRealProfileColor, dark: presentationData.theme.overallDarkAppearance).main\n"
+        "            }\n"
+        "            sgBannerView.setTint(sgBannerTint)\n"
+        "            sgBannerView.setBanner(sgBanner)\n"
+        "            let sgBannerFrame = CGRect(origin: CGPoint(x: 0.0, y: bannerFrame.height - backgroundCoverSize.height), size: CGSize(width: bannerFrame.width, height: backgroundCoverSize.height))\n"
+        "            if additive {\n"
+        "                transition.updateFrameAdditive(view: sgBannerView, frame: sgBannerFrame)\n"
+        "            } else {\n"
+        "                transition.updateFrame(view: sgBannerView, frame: sgBannerFrame)\n"
+        "            }\n"
+        "            sgBannerView.update(size: sgBannerFrame.size, trackHeight: !self.isAvatarExpanded)\n"
+        "        } else if let sgBannerView = self.sgBannerView {\n"
+        "            self.sgBannerView = nil\n"
+        "            sgBannerView.removeFromSuperview()\n"
+        "        }\n"
+        "        \n"
+        "        if let profileGiftsContext, let peer {\n")
+
+# ---------------------------------------------------------------- 4t. member tag colors (Android MemberTagColors)
+# sgtags.getTagColors (gramsrv private TL overlay) gives the colors picked for participant tags of a megagroup;
+# message author tags use them instead of the default owner / admin / member color. Request and parsing in
+# TelegramApi (assets/StaticGramSgTagsApi.swift), cache + 30 s throttle in TelegramCore
+# (assets/StaticGramTagColors.swift); an open chat re-lays out its visible messages when colors arrive.
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramSgTagsApi.swift"),
+                path("submodules/TelegramApi/Sources/StaticGramSgTagsApi.swift"))
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramTagColors.swift"),
+                path("submodules/TelegramCore/Sources/StaticGramTagColors.swift"))
+print("[patch] TelegramApi/StaticGramSgTagsApi.swift, TelegramCore/StaticGramTagColors.swift added")
+replace("submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift",
+        "                        if !string.isEmpty {\n"
+        "                            rankBadgeString = NSAttributedString(string: \"\\(string)\", font: inlineBotPrefixFont, textColor: rankBadgeColor ?? defaultRankColor)\n",
+        "                        // StaticGram: member tag color picked on the server (sgtags), see 4t\n"
+        "                        if !string.isEmpty, let sgChannel = item.message.peers[item.message.id.peerId] as? TelegramChannel, let sgAuthorId = item.message.author?.id, let sgTagColor = sgMemberTagColor(account: item.context.account, channel: sgChannel, userId: sgAuthorId) {\n"
+        "                            rankBadgeColor = UIColor(rgb: sgTagColor)\n"
+        "                        }\n"
+        "                        if !string.isEmpty {\n"
+        "                            rankBadgeString = NSAttributedString(string: \"\\(string)\", font: inlineBotPrefixFont, textColor: rankBadgeColor ?? defaultRankColor)\n")
+CHATC = "submodules/TelegramUI/Sources/ChatController.swift"
+replace(CHATC,
+        "    public weak var parentController: ViewController?\n",
+        "    public weak var parentController: ViewController?\n"
+        "    var sgTagColorsObserver: NSObjectProtocol? // StaticGram: member tag colors, see 4t\n")
+replace(CHATC,
+        "        self.didAppear = true\n",
+        "        self.didAppear = true\n"
+        "        if self.sgTagColorsObserver == nil {\n"
+        "            self.sgTagColorsObserver = NotificationCenter.default.addObserver(forName: sgMemberTagColorsDidUpdateNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in\n"
+        "                guard let self else {\n"
+        "                    return\n"
+        "                }\n"
+        "                var sgMessageIds: [MessageId] = []\n"
+        "                self.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { itemNode in\n"
+        "                    if let item = itemNode.item {\n"
+        "                        sgMessageIds.append(item.message.id)\n"
+        "                    }\n"
+        "                }\n"
+        "                for id in sgMessageIds {\n"
+        "                    self.chatDisplayNode.historyNode.requestMessageUpdate(id)\n"
+        "                }\n"
+        "            })\n"
+        "        }\n")
+
+# ---------------------------------------------------------------- 4u. sg://update (Android LaunchActivity)
+# sg://update / sg:update (links in messages, bot buttons, other apps via the "sg" URL scheme) asks the server
+# for an update right away (help.getAppUpdate) and shows the update screen, or "you have the latest version".
+# The update screen's button opens the download page instead of the App Store (no App Store build).
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramMisc.swift"),
+                path("submodules/TelegramUI/Sources/StaticGramMisc.swift"))
+print("[patch] TelegramUI/Sources/StaticGramMisc.swift added")
+replace("submodules/TelegramUI/Sources/OpenUrl.swift",
+        "func openExternalUrlImpl(context: AccountContext, urlContext: OpenURLContext, url: String, forceExternal: Bool, presentationData: PresentationData, navigationController: NavigationController?, dismissInput: @escaping () -> Void) {\n",
+        "func openExternalUrlImpl(context: AccountContext, urlContext: OpenURLContext, url: String, forceExternal: Bool, presentationData: PresentationData, navigationController: NavigationController?, dismissInput: @escaping () -> Void) {\n"
+        "    if sgIsUpdateCheckUrl(url) {\n"
+        "        // StaticGram: sg://update, see 4u\n"
+        "        sgOpenAppUpdateCheck(context: context)\n"
+        "        return\n"
+        "    }\n")
+replace(BUILD,
+        "                <string>tg</string>\n                <string>tonsite</string>\n",
+        "                <string>tg</string>\n                <string>tonsite</string>\n                <string>sg</string>\n")
+replace(APPD,
+        "            let appStoreId = buildConfig.appStoreId\n"
+        "            if let url = URL(string: \"itms-apps://itunes.apple.com/app/id\\(appStoreId)\") {\n",
+        "            let _ = buildConfig.appStoreId\n"
+        "            if let url = URL(string: \"https://dl.staticgram.top/\") { // StaticGram: no App Store build, see 4u\n")
+
+# ---------------------------------------------------------------- 4v. APNs: sandbox flag from the profile
+# gramsrv nativepush (account.registerDevice token_type 1 = APNs, hex token, 256-byte push secret, app_sandbox)
+# sends to the sandbox gateway for app_sandbox = true. Upstream sends true only for DEBUG builds; a sideloaded
+# StaticGram is signed with a development profile and gets sandbox tokens, so app_sandbox follows the
+# installed profile's aps-environment (sgApsSandbox, StaticGramMisc.swift). Token type, hex encoding and the
+# encryption key (.aps(encrypt: true)) are already what the server expects.
+text = read("submodules/TelegramUI/Sources/SharedAccountContext.swift")
+text, n = re.subn(r"(\n(?P<i>[ ]+)#else\n(?P=i)sandbox = )false(\n(?P=i)#endif\n)", lambda m: m.group(1) + "sgApsSandbox // StaticGram, see 4v" + m.group(3), text)
+if n != 2:
+    sys.exit(f"[patch] SharedAccountContext.swift: sandbox expected 2 match(es), found {n}")
+write("submodules/TelegramUI/Sources/SharedAccountContext.swift", text)
+print(f"[patch] SharedAccountContext.swift: APNs sandbox from the profile ({n})")
 
 # ---------------------------------------------------------------- 5. build flags
 with open(path(".bazelrc"), "a") as f:
