@@ -1383,6 +1383,33 @@ replace("submodules/TelegramCore/Sources/Utils/Log.swift",
         "public func registerLoggingFunctions() {\n"
         "    sgInstallRpcFailureObserver() // StaticGram, see 4x\n")
 
+# ---------------------------------------------------------------- 4y. "Updating..." that never ends
+# Chats load, sending works, the title stays "Updating...". It is either MTProto (updating the connection
+# context / performing service tasks) or the account state sync: getDifference repeated (a slice that never
+# ends), failing, or getChannelDifference never final. Each reply is described in the diagnostics (kind,
+# counts, pts) and MTProto status transitions are noted, so the report says which one.
+ASM = "submodules/TelegramCore/Sources/State/AccountStateManager.swift"
+replace(ASM,
+        "                        let request = network.request(Api.functions.updates.getDifference(flags: flags, pts: authorizedState.pts, ptsLimit: nil, ptsTotalLimit: ptsTotalLimit, date: authorizedState.date, qts: authorizedState.qts, qtsLimit: nil))\n",
+        "                        let request = network.request(Api.functions.updates.getDifference(flags: flags, pts: authorizedState.pts, ptsLimit: nil, ptsTotalLimit: ptsTotalLimit, date: authorizedState.date, qts: authorizedState.qts, qtsLimit: nil))\n"
+        "                        |> sgTraceRpcDescribing(\"updates.getDifference\", sgDescribeDifference) // StaticGram, see 4y\n")
+replace(ASM,
+        "                    let request = network.request(Api.functions.updates.getDifference(flags: flags, pts: authorizedState.pts, ptsLimit: nil, ptsTotalLimit: ptsTotalLimit, date: Int32.max, qts: authorizedState.qts, qtsLimit: nil))\n",
+        "                    let request = network.request(Api.functions.updates.getDifference(flags: flags, pts: authorizedState.pts, ptsLimit: nil, ptsTotalLimit: ptsTotalLimit, date: Int32.max, qts: authorizedState.qts, qtsLimit: nil))\n"
+        "                    |> sgTraceRpcDescribing(\"updates.getDifference(background)\", sgDescribeDifference) // StaticGram, see 4y\n")
+replace(ASM,
+        "                        let appliedState = network.request(Api.functions.updates.getState())\n",
+        "                        let appliedState = network.request(Api.functions.updates.getState())\n"
+        "                        |> sgTraceRpcDescribing(\"updates.getState\", { state in \"pts \\(sgStatePts(state))\" }) // StaticGram, see 4y\n")
+replace("submodules/TelegramCore/Sources/State/AccountStateManagementUtils.swift",
+        "        return (network.request(Api.functions.updates.getChannelDifference(flags: 0, channel: inputChannel, filter: .channelMessagesFilterEmpty, pts: max(pollPts, 1), limit: limit))\n",
+        "        return (network.request(Api.functions.updates.getChannelDifference(flags: 0, channel: inputChannel, filter: .channelMessagesFilterEmpty, pts: max(pollPts, 1), limit: limit))\n"
+        "        |> sgTraceRpcDescribing(\"updates.getChannelDifference\", sgDescribeChannelDifference) // StaticGram, see 4y\n")
+replace("submodules/TelegramCore/Sources/Network/Network.swift",
+        "            connectionStatusDelegate.action = { [weak connectionStatus] info in\n",
+        "            connectionStatusDelegate.action = { [weak connectionStatus] info in\n"
+        "                sgDiagNoteConnection(connected: info.flags.contains(.Connected), updatingContext: info.flags.contains(.UpdatingConnectionContext), serviceTasks: info.flags.contains(.PerformingServiceTasks)) // StaticGram, see 4y\n")
+
 # ---------------------------------------------------------------- 5. build flags
 with open(path(".bazelrc"), "a") as f:
     f.write("\n# StaticGram CI\n"

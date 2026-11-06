@@ -54,6 +54,29 @@ func sgRegisterLayerCompatParsers(_ dict: inout [Int32 : (BufferReader) -> Any?]
         }
         return Api.SendMessageAction.sendMessageRichMessageDraftAction(Api.SendMessageAction.Cons_sendMessageRichMessageDraftAction(randomId: randomId, richMessage: richMessage))
     }
+    // Older / Android-only updates the server may still put into a difference; read past them (nothing for
+    // a user account to apply) as updateConfig.
+    // updateUserPhoto user_id:long date:int photo:UserProfilePhoto previous:Bool
+    dict[Int32(bitPattern: 0xf227868c)] = { reader -> Any? in
+        guard let _ = reader.readInt64(), let _ = reader.readInt32(), let photoSignature = reader.readInt32(), let _ = Api.parse(reader, signature: photoSignature) as? Api.UserProfilePhoto, let boolSignature = reader.readInt32(), let _ = Api.parse(reader, signature: boolSignature) as? Api.Bool else {
+            return nil
+        }
+        return Api.Update.updateConfig
+    }
+    // updateTranscribeAudio flags:# pending:flags.0 transcription_id:long text:string
+    dict[Int32(bitPattern: 0x88617090)] = { reader -> Any? in
+        guard let _ = reader.readInt32(), let _ = reader.readInt64(), let _ = parseString(reader) else {
+            return nil
+        }
+        return Api.Update.updateConfig
+    }
+    // updateBotSubscriptionExpire user_id:long payload:string until_date:int qts:int
+    dict[Int32(bitPattern: 0xa8ae3eb1)] = { reader -> Any? in
+        guard let _ = reader.readInt64(), let _ = parseString(reader), let _ = reader.readInt32(), let _ = reader.readInt32() else {
+            return nil
+        }
+        return Api.Update.updateConfig
+    }
     // sendMessageStopDraftAction random_id:long -> cancel
     dict[Int32(bitPattern: 0xfbf902b0)] = { reader -> Any? in
         guard let _ = reader.readInt64() else {

@@ -1,6 +1,7 @@
 import Foundation
 import SwiftSignalKit
 import MtProtoKit
+import TelegramApi
 
 // StaticGram: client settings (Settings > StaticGram) and connection diagnostics.
 //
@@ -203,6 +204,81 @@ func sgTraceRpc<T>(_ name: String) -> (Signal<T, MTRpcError>) -> Signal<T, MTRpc
                 subscriber.putCompletion()
             })
         }
+    }
+}
+
+// Same, with the reply described (difference kind and pts), so a sync that never ends shows whether it
+// is repeating, failing or never answered.
+func sgTraceRpcDescribing<T>(_ name: String, _ describe: @escaping (T) -> String) -> (Signal<T, MTRpcError>) -> Signal<T, MTRpcError> {
+    return { signal in
+        return Signal { subscriber in
+            sgDiagNote("\(name): sent")
+            return signal.start(next: { value in
+                sgDiagNote("\(name): \(describe(value))")
+                subscriber.putNext(value)
+            }, error: { error in
+                sgDiagNote("\(name): error \(error.errorCode) \(error.errorDescription ?? "")")
+                subscriber.putError(error)
+            }, completed: {
+                subscriber.putCompletion()
+            })
+        }
+    }
+}
+
+func sgStatePts(_ state: Api.updates.State) -> Int32 {
+    switch state {
+    case let .state(data):
+        return data.pts
+    }
+}
+
+func sgDescribeDifference(_ difference: Api.updates.Difference) -> String {
+    switch difference {
+    case let .difference(data):
+        return "difference \(data.newMessages.count) msgs \(data.otherUpdates.count) upd, pts \(sgStatePts(data.state))"
+    case let .differenceSlice(data):
+        return "slice \(data.newMessages.count) msgs \(data.otherUpdates.count) upd, pts \(sgStatePts(data.intermediateState))"
+    case .differenceEmpty:
+        return "empty"
+    case let .differenceTooLong(data):
+        return "tooLong pts \(data.pts)"
+    }
+}
+
+func sgDescribeChannelDifference(_ difference: Api.updates.ChannelDifference) -> String {
+    switch difference {
+    case let .channelDifference(data):
+        return "\((data.flags & 1) != 0 ? "final" : "more") \(data.newMessages.count) msgs"
+    case .channelDifferenceEmpty:
+        return "empty"
+    case .channelDifferenceTooLong:
+        return "tooLong"
+    }
+}
+
+// MTProto connection status transitions ("Updating..." also comes from here: updating the connection
+// context / performing service tasks), only when it changes.
+private let sgConnectionLock = NSLock()
+private var sgLastConnectionText: String?
+
+func sgDiagNoteConnection(connected: Bool, updatingContext: Bool, serviceTasks: Bool) {
+    let text: String
+    if !connected {
+        text = "MTProto: connecting"
+    } else if updatingContext {
+        text = "MTProto: updating connection context"
+    } else if serviceTasks {
+        text = "MTProto: performing service tasks"
+    } else {
+        text = "MTProto: online"
+    }
+    sgConnectionLock.lock()
+    let changed = sgLastConnectionText != text
+    sgLastConnectionText = text
+    sgConnectionLock.unlock()
+    if changed {
+        sgDiagNote(text)
     }
 }
 
