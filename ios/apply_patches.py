@@ -1337,6 +1337,52 @@ replace(PEERINFO + "PeerInfoSettingsItems.swift",
         "        interaction.openSettings(.staticGram)\n"
         "    }))\n")
 
+# ---------------------------------------------------------------- 4x. MTProto failures into the diagnostics
+# MTRequestMessageService resends a request by itself on 500 (TL_PARSING_ERROR = a reply the client cannot
+# parse, without an unknown constructor id when a known one carries a different layout), FLOOD_WAIT,
+# CONNECTION_NOT_INITED and more: the caller never sees the error and the request never finishes. A device
+# report showed messages.getPinnedDialogs ok and nothing at all for messages.getDialogs. The observer reports
+# every error reply with its request to Settings > StaticGram > Diagnostics and passes an unparsable reply on
+# so it is kept on disk and can be shared for decoding.
+MTRMS = "submodules/MtProtoKit/Sources/MTRequestMessageService.m"
+replace("submodules/MtProtoKit/PublicHeaders/MtProtoKit/MTRequestMessageService.h",
+        "@interface MTRequestMessageService : NSObject <MTMessageService>\n",
+        "// StaticGram: error replies with their request; failedResponse is set for a reply that could not be parsed.\n"
+        "void MTSetRpcFailureObserver(void (^observer)(NSString *description, NSData *failedResponse));\n"
+        "\n"
+        "@interface MTRequestMessageService : NSObject <MTMessageService>\n")
+replace(MTRMS,
+        "@implementation MTRequestMessageService\n",
+        "static void (^MTRpcFailureObserver)(NSString *, NSData *) = nil;\n"
+        "\n"
+        "void MTSetRpcFailureObserver(void (^observer)(NSString *description, NSData *failedResponse)) {\n"
+        "    MTRpcFailureObserver = [observer copy];\n"
+        "}\n"
+        "\n"
+        "@implementation MTRequestMessageService\n")
+replace(MTRMS,
+        "                    MTRpcError *rpcError = nil;\n",
+        "                    MTRpcError *rpcError = nil;\n"
+        "                    NSData *sgFailedResponse = nil;\n")
+replace(MTRMS,
+        "                        rpcResult = request.responseParser(unwrappedData);\n",
+        "                        rpcResult = request.responseParser(unwrappedData);\n"
+        "                        if (rpcResult == nil) {\n"
+        "                            sgFailedResponse = unwrappedData;\n"
+        "                        }\n")
+replace(MTRMS,
+        "                            MTLog(@\"[MTRequestMessageService#%p response for %\" PRId64 \" is error: %d: %@]\", self, request.requestContext.messageId, (int)rpcError.errorCode, rpcError.errorDescription);\n"
+        "                        }\n",
+        "                            MTLog(@\"[MTRequestMessageService#%p response for %\" PRId64 \" is error: %d: %@]\", self, request.requestContext.messageId, (int)rpcError.errorCode, rpcError.errorDescription);\n"
+        "                        }\n"
+        "                        if (MTRpcFailureObserver != nil) {\n"
+        "                            MTRpcFailureObserver([NSString stringWithFormat:@\"%@ -> %d %@\", request.metadata, (int)rpcError.errorCode, rpcError.errorDescription], sgFailedResponse);\n"
+        "                        }\n")
+replace("submodules/TelegramCore/Sources/Utils/Log.swift",
+        "public func registerLoggingFunctions() {\n",
+        "public func registerLoggingFunctions() {\n"
+        "    sgInstallRpcFailureObserver() // StaticGram, see 4x\n")
+
 # ---------------------------------------------------------------- 5. build flags
 with open(path(".bazelrc"), "a") as f:
     f.write("\n# StaticGram CI\n"

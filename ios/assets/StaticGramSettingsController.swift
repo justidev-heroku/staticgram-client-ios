@@ -16,12 +16,14 @@ private final class SGSettingsArguments {
     let refreshBadges: () -> Void
     let copyDiagnostics: () -> Void
     let clearDiagnostics: () -> Void
+    let shareFailedResponse: () -> Void
 
-    init(toggle: @escaping (SGSettingKey, Bool) -> Void, refreshBadges: @escaping () -> Void, copyDiagnostics: @escaping () -> Void, clearDiagnostics: @escaping () -> Void) {
+    init(toggle: @escaping (SGSettingKey, Bool) -> Void, refreshBadges: @escaping () -> Void, copyDiagnostics: @escaping () -> Void, clearDiagnostics: @escaping () -> Void, shareFailedResponse: @escaping () -> Void) {
         self.toggle = toggle
         self.refreshBadges = refreshBadges
         self.copyDiagnostics = copyDiagnostics
         self.clearDiagnostics = clearDiagnostics
+        self.shareFailedResponse = shareFailedResponse
     }
 }
 
@@ -75,6 +77,8 @@ private enum SGSettingsEntry: ItemListNodeEntry {
                     arguments.refreshBadges()
                 case .copyDiagnostics:
                     arguments.copyDiagnostics()
+                case .shareFailedResponse:
+                    arguments.shareFailedResponse()
                 case .destructive:
                     arguments.clearDiagnostics()
                 }
@@ -88,6 +92,7 @@ private enum SGSettingsEntry: ItemListNodeEntry {
 private enum SGSettingsActionKind: Equatable {
     case refreshBadges
     case copyDiagnostics
+    case shareFailedResponse
     case destructive
 }
 
@@ -114,6 +119,9 @@ private func sgDiagnosticsReport(accountPeerId: EnginePeer.Id) -> String {
     lines.append("account \(accountPeerId.id._internalGetInt64Value())")
     lines.append("server \(sgServerStatusText())")
     lines.append("badges \(sync.badgeCount), frames \(sync.frameCount), banners \(sync.bannerCount), last sync \(sync.lastSync.map(sgFormatTime) ?? "never")\(sync.lastError.map { ", error \($0)" } ?? "")")
+    if let failed = sgFailedResponseInfo() {
+        lines.append("unparsable reply: \(failed.request), \(failed.size) B, \(sgFormatTime(failed.date))")
+    }
     let entries = sgDiagEntries()
     if entries.isEmpty {
         lines.append("no problems recorded")
@@ -179,13 +187,17 @@ private func sgSettingsEntries(presentationData: PresentationData, state: SGSett
             id += 1
         }
     }
+    if let failed = sgFailedResponseInfo() {
+        entries.append(.info(48, .diagnostics, sgText(ru, "Нечитаемый ответ", "Unparsable Reply"), "\(failed.request) · \(max(1, failed.size / 1024)) KB"))
+        entries.append(.action(49, .diagnostics, .shareFailedResponse, sgText(ru, "Отправить ответ сервера (.bin)", "Share Server Reply (.bin)")))
+    }
     entries.append(.action(50, .diagnostics, .copyDiagnostics, state.copied ? sgText(ru, "Скопировано", "Copied") : sgText(ru, "Скопировать отчёт", "Copy Report")))
-    if !diagnostics.isEmpty {
+    if !diagnostics.isEmpty || sgFailedResponseInfo() != nil {
         entries.append(.action(51, .diagnostics, .destructive, sgText(ru, "Очистить", "Clear")))
     }
     entries.append(.footer(52, .diagnostics, sgText(ru,
-        "Здесь видно, почему не загружаются чаты: незнакомые объекты сервера (TL) и ошибки запросов. Отправьте отчёт разработчику. Полные логи: 10 раз нажмите на вкладку «Настройки» → Debug.",
-        "Shows why chats do not load: server objects this client does not know (TL) and request errors. Send the report to the developer. Full logs: tap the Settings tab 10 times → Debug.")))
+        "Здесь видно, почему не загружаются чаты: незнакомые объекты сервера (TL), ошибки запросов (в том числе те, что MTProto повторяет сам) и ответ, который клиент не смог разобрать. Отправьте отчёт и файл ответа разработчику.",
+        "Shows why chats do not load: server objects this client does not know (TL), request errors (including those MTProto retries by itself) and a reply the client could not parse. Send the report and the reply file to the developer.")))
     return entries
 }
 
@@ -201,6 +213,8 @@ func staticGramSettingsController(context: AccountContext) -> ViewController {
     let refreshUI: () -> Void = {
         tick.set(tickValue.modify { $0 + 1 })
     }
+
+    var presentControllerImpl: ((UIViewController) -> Void)?
 
     let arguments = SGSettingsArguments(toggle: { key, value in
         // posts sgSettingsDidChangeNotification: open chat lists and chats re-lay out on it
@@ -230,7 +244,13 @@ func staticGramSettingsController(context: AccountContext) -> ViewController {
         })
     }, clearDiagnostics: {
         sgDiagClear()
+        sgClearFailedResponse()
         refreshUI()
+    }, shareFailedResponse: {
+        guard let failed = sgFailedResponseInfo() else {
+            return
+        }
+        presentControllerImpl?(UIActivityViewController(activityItems: [failed.fileURL], applicationActivities: nil))
     })
 
     let notifications: Signal<Void, NoError> = Signal { subscriber in
@@ -256,5 +276,15 @@ func staticGramSettingsController(context: AccountContext) -> ViewController {
         return (controllerState, (listState, arguments))
     }
 
-    return ItemListController(context: context, state: signal)
+    let controller = ItemListController(context: context, state: signal)
+    presentControllerImpl = { [weak controller] presented in
+        guard let controller else {
+            return
+        }
+        // the share sheet is a popover on iPad
+        presented.popoverPresentationController?.sourceView = controller.view
+        presented.popoverPresentationController?.sourceRect = CGRect(x: controller.view.bounds.midX, y: controller.view.bounds.midY, width: 1.0, height: 1.0)
+        controller.present(presented, animated: true, completion: nil)
+    }
+    return controller
 }

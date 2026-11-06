@@ -187,18 +187,100 @@ func sgDiagNoteApi(_ text: String) {
     }
 }
 
-// Records the outcome of a request (success once per kind, errors with their text), passing everything on.
+// Records a request being sent and its outcome (success once per kind, errors with their text), passing
+// everything on. Errors MTProto retries on its own never get here: see sgInstallRpcFailureObserver.
 func sgTraceRpc<T>(_ name: String) -> (Signal<T, MTRpcError>) -> Signal<T, MTRpcError> {
     return { signal in
-        return signal
-        |> beforeNext { _ -> Void in
-            sgDiagNote("\(name): ok")
-        }
-        |> `catch` { error -> Signal<T, MTRpcError> in
-            sgDiagNote("\(name): error \(error.errorCode) \(error.errorDescription ?? "")")
-            return .fail(error)
+        return Signal { subscriber in
+            sgDiagNote("\(name): sent")
+            return signal.start(next: { value in
+                sgDiagNote("\(name): ok")
+                subscriber.putNext(value)
+            }, error: { error in
+                sgDiagNote("\(name): error \(error.errorCode) \(error.errorDescription ?? "")")
+                subscriber.putError(error)
+            }, completed: {
+                subscriber.putCompletion()
+            })
         }
     }
+}
+
+// MARK: - MTProto failures
+
+// MTRequestMessageService resends a request by itself on 500 (TL_PARSING_ERROR included: a reply the client
+// cannot parse), FLOOD_WAIT, CONNECTION_NOT_INITED and a few more, so the caller never sees those errors and
+// the request just never finishes. The observer (MtProtoKit patch, see 4x) reports every error reply with the
+// request; an unparsable reply is kept on disk so it can be shared from Settings > StaticGram and decoded.
+private let sgFailedResponseInfoKey = "sg_failed_response_v1"
+
+private final class SGFailedResponseStore {
+    private let lock = NSLock()
+    private var lastSaved: String?
+
+    var fileURL: URL {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        return caches.appendingPathComponent("staticgram-failed-response.bin")
+    }
+
+    func save(_ data: Data, request: String) {
+        let key = "\(request)#\(data.count)"
+        self.lock.lock()
+        let same = self.lastSaved == key
+        self.lastSaved = key
+        self.lock.unlock()
+        if same {
+            return
+        }
+        do {
+            try data.write(to: self.fileURL, options: .atomic)
+            UserDefaults.standard.set(["r": request, "s": data.count, "d": Date().timeIntervalSince1970], forKey: sgFailedResponseInfoKey)
+        } catch {
+            sgDiagNote("failed response not saved: \(error.localizedDescription)")
+        }
+    }
+}
+
+private let sgFailedResponseStore = SGFailedResponseStore()
+
+public struct SGFailedResponseInfo: Equatable {
+    public let request: String
+    public let size: Int
+    public let date: Double
+    public let fileURL: URL
+}
+
+public func sgFailedResponseInfo() -> SGFailedResponseInfo? {
+    guard let info = UserDefaults.standard.dictionary(forKey: sgFailedResponseInfoKey), let request = info["r"] as? String, let size = info["s"] as? Int, let date = info["d"] as? Double else {
+        return nil
+    }
+    let url = sgFailedResponseStore.fileURL
+    if !FileManager.default.fileExists(atPath: url.path) {
+        return nil
+    }
+    return SGFailedResponseInfo(request: request, size: size, date: date, fileURL: url)
+}
+
+public func sgClearFailedResponse() {
+    UserDefaults.standard.removeObject(forKey: sgFailedResponseInfoKey)
+    try? FileManager.default.removeItem(at: sgFailedResponseStore.fileURL)
+}
+
+// Installed once from registerLoggingFunctions() (Utils/Log.swift), see 4x.
+func sgInstallRpcFailureObserver() {
+    MTSetRpcFailureObserver({ description, response in
+        var text = description ?? "?"
+        if text.count > 160 {
+            text = String(text.prefix(160)) + "…"
+        }
+        if let response, response.count > 0 {
+            let name = text.components(separatedBy: "(").first ?? text
+            sgFailedResponseStore.save(response, request: name)
+            sgDiagNote("MTProto \(text) [reply \(response.count) B saved]")
+        } else {
+            sgDiagNote("MTProto \(text)")
+        }
+    })
 }
 
 // MARK: - Connection
