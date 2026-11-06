@@ -1004,10 +1004,13 @@ sg_badge_insert("submodules/ContactsPeerItem/Sources/ContactsPeerItem.swift",
 # member lists (single slot)
 sg_badge_insert("submodules/ItemListPeerItem/Sources/ItemListPeerItem.swift",
                 SG_VERIFIED_RE.format(peer="item\\.peer", target="verifiedIcon"),
-                "// StaticGram: exteraStatic badge when there is no emoji status / verified / scam mark\n"
+                "// StaticGram: exteraStatic badge when there is no verified / scam mark (over the emoji status: setting)\n"
                 "if let sgBadgeId = sgBadgeFileId(item.peer.id) {{\n"
                 "    switch credibilityIcon {{\n"
                 "    case nil, .some(.premium):\n"
+                "        credibilityIcon = .animation(content: .customEmoji(fileId: sgBadgeId), size: CGSize(width: 20.0, height: 20.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(2))\n"
+                "        credibilityParticleColor = nil\n"
+                "    case .some(.animation) where sgBadgePrefersOverStatus():\n"
                 "        credibilityIcon = .animation(content: .customEmoji(fileId: sgBadgeId), size: CGSize(width: 20.0, height: 20.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(2))\n"
                 "        credibilityParticleColor = nil\n"
                 "    default:\n"
@@ -1018,8 +1021,9 @@ sg_badge_insert("submodules/ItemListPeerItem/Sources/ItemListPeerItem.swift",
 sg_badge_insert("submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift",
                 r"\n(?P<indent>[ ]+)\} else if effectiveAuthor\.isPremium \{\n"
                 r"[ ]+currentCredibilityIcon = \(\.premium\(color: color\.withMultipliedAlpha\(0\.4\)\), nil\)\n(?P=indent)\}\n",
-                "// StaticGram: exteraStatic badge when the name has no emoji status / verified / scam mark\n"
-                "if let sgBadgeId = sgBadgeFileId(effectiveAuthor.id), !effectiveAuthor.isScam, !effectiveAuthor.isFake, !effectiveAuthor.isVerified, effectiveAuthor.emojiStatus == nil {{\n"
+                "// StaticGram: exteraStatic badge when the name has no verified / scam mark; over the emoji status when\n"
+                "// Settings > StaticGram > Badge Over Emoji Status is on (single slot here)\n"
+                "if let sgBadgeId = sgBadgeFileIdForMessages(effectiveAuthor.id), !effectiveAuthor.isScam, !effectiveAuthor.isFake, !effectiveAuthor.isVerified, effectiveAuthor.emojiStatus == nil || sgBadgePrefersOverStatus() {{\n"
                 "    currentCredibilityIcon = (.animation(content: .customEmoji(fileId: sgBadgeId), size: CGSize(width: 20.0, height: 20.0), placeholderColor: incoming ? item.presentationData.theme.theme.chat.message.incoming.mediaPlaceholderColor : item.presentationData.theme.theme.chat.message.outgoing.mediaPlaceholderColor, themeColor: color.withMultipliedAlpha(0.4), loopMode: .count(2)), nil)\n"
                 "}}", 1)
 
@@ -1166,26 +1170,37 @@ CHATC = "submodules/TelegramUI/Sources/ChatController.swift"
 replace(CHATC,
         "    public weak var parentController: ViewController?\n",
         "    public weak var parentController: ViewController?\n"
-        "    var sgTagColorsObserver: NSObjectProtocol? // StaticGram: member tag colors, see 4t\n")
+        "    var sgRelayoutObservers: [NSObjectProtocol] = [] // StaticGram: tag colors / badges / settings, see 4t\n")
 replace(CHATC,
         "        self.didAppear = true\n",
         "        self.didAppear = true\n"
-        "        if self.sgTagColorsObserver == nil {\n"
-        "            self.sgTagColorsObserver = NotificationCenter.default.addObserver(forName: sgMemberTagColorsDidUpdateNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in\n"
-        "                guard let self else {\n"
-        "                    return\n"
-        "                }\n"
-        "                var sgMessageIds: [MessageId] = []\n"
-        "                self.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { itemNode in\n"
-        "                    if let item = itemNode.item {\n"
-        "                        sgMessageIds.append(item.message.id)\n"
+        "        if self.sgRelayoutObservers.isEmpty {\n"
+        "            // visible messages re-lay out when tag colors / badges arrive or StaticGram settings change\n"
+        "            for sgName in [sgMemberTagColorsDidUpdateNotification, sgBadgesDidUpdateNotification, sgSettingsDidChangeNotification] {\n"
+        "                self.sgRelayoutObservers.append(NotificationCenter.default.addObserver(forName: sgName, object: nil, queue: OperationQueue.main, using: { [weak self] _ in\n"
+        "                    guard let self else {\n"
+        "                        return\n"
         "                    }\n"
-        "                }\n"
-        "                for id in sgMessageIds {\n"
-        "                    self.chatDisplayNode.historyNode.requestMessageUpdate(id)\n"
-        "                }\n"
-        "            })\n"
+        "                    var sgMessageIds: [MessageId] = []\n"
+        "                    self.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { itemNode in\n"
+        "                        if let item = itemNode.item {\n"
+        "                            sgMessageIds.append(item.message.id)\n"
+        "                        }\n"
+        "                    }\n"
+        "                    for id in sgMessageIds {\n"
+        "                        self.chatDisplayNode.historyNode.requestMessageUpdate(id)\n"
+        "                    }\n"
+        "                }))\n"
+        "            }\n"
         "        }\n")
+replace(CHATC,
+        "    deinit {\n"
+        "        let _ = ChatControllerCount.modify { value in\n",
+        "    deinit {\n"
+        "        for sgObserver in self.sgRelayoutObservers {\n"
+        "            NotificationCenter.default.removeObserver(sgObserver)\n"
+        "        }\n"
+        "        let _ = ChatControllerCount.modify { value in\n")
 
 # ---------------------------------------------------------------- 4u. sg://update (Android LaunchActivity)
 # sg://update / sg:update (links in messages, bot buttons, other apps via the "sg" URL scheme) asks the server
@@ -1223,6 +1238,104 @@ if n != 2:
     sys.exit(f"[patch] SharedAccountContext.swift: sandbox expected 2 match(es), found {n}")
 write("submodules/TelegramUI/Sources/SharedAccountContext.swift", text)
 print(f"[patch] SharedAccountContext.swift: APNs sandbox from the profile ({n})")
+
+# ---------------------------------------------------------------- 4w. layer 229 objects, diagnostics, Settings > StaticGram
+# The client is layer 228 (release-12.9.2), the server and Android are layer 229. One object of a constructor
+# the client does not know makes the whole reply unparsable; MTRequestMessageService then answers
+# TL_PARSING_ERROR and resends the request every 2 s for good. For messages.getDialogs (the last message, user
+# and chat of every dialog) that is a chat list stuck in its loading state behind "You have no conversations
+# yet" + "Your contacts". assets/StaticGramLayerCompat.swift reads the layer 229 data constructors that differ
+# (unique gift service message, joined via community, hidden user status, pending link preview, draft typing
+# actions) and maps them onto 228 objects. assets/StaticGramSettings.swift records what still fails (unknown
+# constructors via the TelegramApi logger, chat list request errors) for Settings > StaticGram > Diagnostics.
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramLayerCompat.swift"),
+                path("submodules/TelegramApi/Sources/StaticGramLayerCompat.swift"))
+replace("submodules/TelegramApi/Sources/Api0.swift",
+        "    return dict\n}()\n",
+        "    sgRegisterLayerCompatParsers(&dict) // StaticGram: layer 229 objects, see 4w\n    return dict\n}()\n")
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramSettings.swift"),
+                path("submodules/TelegramCore/Sources/StaticGramSettings.swift"))
+print("[patch] TelegramApi/StaticGramLayerCompat.swift, TelegramCore/StaticGramSettings.swift added")
+replace("submodules/TelegramCore/Sources/Utils/Log.swift",
+        "    setTelegramApiLogger({ what in\n",
+        "    setTelegramApiLogger({ what in\n"
+        "        sgDiagNoteApi(what as String) // StaticGram: unknown constructors, see 4w\n")
+replace("submodules/TelegramCore/Sources/State/FetchChatList.swift",
+        "            let requestChats = network.request(Api.functions.messages.getDialogs(flags: flags, folderId: requestFolderId, offsetDate: timestamp, offsetId: id, offsetPeer: peer, limit: limit, hash: hash))\n"
+        "            |> retryRequest\n",
+        "            let requestChats = network.request(Api.functions.messages.getDialogs(flags: flags, folderId: requestFolderId, offsetDate: timestamp, offsetId: id, offsetPeer: peer, limit: limit, hash: hash))\n"
+        "            |> sgTraceRpc(\"messages.getDialogs\") // StaticGram diagnostics, see 4w\n"
+        "            |> retryRequest\n")
+replace("submodules/TelegramCore/Sources/State/FetchChatList.swift",
+        "                additionalPinnedChats = network.request(Api.functions.messages.getPinnedDialogs(folderId: folderId))\n"
+        "                |> retryRequestIfNotFrozen\n",
+        "                additionalPinnedChats = network.request(Api.functions.messages.getPinnedDialogs(folderId: folderId))\n"
+        "                |> sgTraceRpc(\"messages.getPinnedDialogs\") // StaticGram diagnostics, see 4w\n"
+        "                |> retryRequestIfNotFrozen\n")
+
+# Badges arrive ~1 s after launch (and every 5 min), after the chat list is laid out; nothing listened to
+# sgBadgesDidUpdateNotification, so badges showed only when a row happened to update. The chat list re-lays out
+# its rows on it and on a settings change (a fresh ChatListPresentationData instance, like a theme change).
+CHATLIST = "submodules/ChatListUI/Sources/Node/ChatListNode.swift"
+replace(CHATLIST,
+        "    private let viewProcessingQueue = Queue()\n",
+        "    private let viewProcessingQueue = Queue()\n"
+        "    private var sgRelayoutObservers: [NSObjectProtocol] = [] // StaticGram: badges / settings, see 4w\n")
+replace(CHATLIST,
+        "        self.chatListDisposable.set(appliedTransition.startStrict())\n",
+        "        self.chatListDisposable.set(appliedTransition.startStrict())\n"
+        "        \n"
+        "        // StaticGram: rows re-lay out when the badges list arrives or StaticGram settings change, see 4w\n"
+        "        for sgName in [sgBadgesDidUpdateNotification, sgSettingsDidChangeNotification] {\n"
+        "            self.sgRelayoutObservers.append(NotificationCenter.default.addObserver(forName: sgName, object: nil, queue: OperationQueue.main, using: { [weak self] _ in\n"
+        "                guard let self else {\n"
+        "                    return\n"
+        "                }\n"
+        "                self.updateState { state in\n"
+        "                    var state = state\n"
+        "                    let current = state.presentationData\n"
+        "                    state.presentationData = ChatListPresentationData(theme: current.theme, fontSize: current.fontSize, strings: current.strings, dateTimeFormat: current.dateTimeFormat, nameSortOrder: current.nameSortOrder, nameDisplayOrder: current.nameDisplayOrder, disableAnimations: current.disableAnimations)\n"
+        "                    return state\n"
+        "                }\n"
+        "            }))\n"
+        "        }\n")
+replace(CHATLIST,
+        "        self.chatListDisposable.dispose()\n",
+        "        self.chatListDisposable.dispose()\n"
+        "        for sgObserver in self.sgRelayoutObservers {\n"
+        "            NotificationCenter.default.removeObserver(sgObserver)\n"
+        "        }\n")
+
+# Settings > StaticGram (after Appearance): badges, frames, banners, tag colors, server, diagnostics.
+PEERINFO = "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/"
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramSettingsController.swift"),
+                path(PEERINFO + "StaticGramSettingsController.swift"))
+print("[patch] PeerInfoScreen/Sources/StaticGramSettingsController.swift added")
+replace(PEERINFO + "PeerInfoScreen.swift",
+        "    case stars\n    case ton\n}\n",
+        "    case stars\n    case ton\n    case staticGram // StaticGram, see 4w\n}\n")
+replace(PEERINFO + "PeerInfoScreenSettingsActions.swift",
+        "        case .ton:\n"
+        "            if let tonContext = self.controller?.tonContext {\n"
+        "                push(self.context.sharedContext.makeStarsTransactionsScreen(context: self.context, starsContext: tonContext))\n"
+        "            }\n",
+        "        case .ton:\n"
+        "            if let tonContext = self.controller?.tonContext {\n"
+        "                push(self.context.sharedContext.makeStarsTransactionsScreen(context: self.context, starsContext: tonContext))\n"
+        "            }\n"
+        "        case .staticGram:\n"
+        "            push(staticGramSettingsController(context: self.context))\n")
+replace(PEERINFO + "PeerInfoSettingsItems.swift",
+        "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 3, text: presentationData.strings.Settings_Appearance, icon: PresentationResourcesSettings.appearance, action: {\n"
+        "        interaction.openSettings(.appearance)\n"
+        "    }))\n",
+        "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 3, text: presentationData.strings.Settings_Appearance, icon: PresentationResourcesSettings.appearance, action: {\n"
+        "        interaction.openSettings(.appearance)\n"
+        "    }))\n"
+        "    // StaticGram, see 4w\n"
+        "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 70, text: \"StaticGram\", icon: PresentationResourcesSettings.business, action: {\n"
+        "        interaction.openSettings(.staticGram)\n"
+        "    }))\n")
 
 # ---------------------------------------------------------------- 5. build flags
 with open(path(".bazelrc"), "a") as f:

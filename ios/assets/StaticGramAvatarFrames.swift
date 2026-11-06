@@ -1777,10 +1777,25 @@ private final class SGAvatarFrameAnimator: NSObject {
         self.observers.append(center.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
             self?.motionChanged()
         }))
+        // Settings > StaticGram > Animated frames (TelegramCore sgSettingsDidChangeNotification, same name)
+        self.observers.append(center.addObserver(forName: Notification.Name("StaticGramSettingsDidChange"), object: nil, queue: OperationQueue.main, using: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.animationSetting = SGAvatarFrameAnimator.readAnimationSetting()
+            self.motionChanged()
+        }))
+    }
+
+    // read on every display link tick: cached, refreshed on the settings notification
+    private var animationSetting: Bool = SGAvatarFrameAnimator.readAnimationSetting()
+
+    private static func readAnimationSetting() -> Bool {
+        return (UserDefaults.standard.object(forKey: "sg_settings_frames_anim") as? Bool) ?? true
     }
 
     private var motionAllowed: Bool {
-        return !ProcessInfo.processInfo.isLowPowerModeEnabled && !UIAccessibility.isReduceMotionEnabled
+        return self.animationSetting && !ProcessInfo.processInfo.isLowPowerModeEnabled && !UIAccessibility.isReduceMotionEnabled
     }
 
     func viewChanged(_ view: SGAvatarFrameView) {

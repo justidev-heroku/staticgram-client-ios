@@ -45,6 +45,8 @@ private final class SGBadgesStore {
     private var banners: [Int64: SGProfileBanner] = [:]
     private var nextFetch: Double = 0.0
     private var fetching = false
+    private var lastSync: Double?
+    private var lastError: String?
 
     init() {
         if let data = UserDefaults.standard.data(forKey: SGBadgesStore.defaultsKey) {
@@ -128,31 +130,60 @@ private final class SGBadgesStore {
 
         var request = URLRequest(url: SGBadgesStore.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15.0)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        URLSession.shared.dataTask(with: request, completionHandler: { [weak self] data, response, _ in
+        URLSession.shared.dataTask(with: request, completionHandler: { [weak self] data, response, error in
             guard let self else {
                 return
             }
             var changed = false
             var ok = false
-            if let data, data.count < 16 * 1024 * 1024, let response = response as? HTTPURLResponse, response.statusCode == 200, let result = self.apply(data) {
+            var failure: String?
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if let data, data.count < 16 * 1024 * 1024, statusCode == 200, let result = self.apply(data) {
                 ok = true
                 changed = result
                 if changed {
                     UserDefaults.standard.set(data, forKey: SGBadgesStore.defaultsKey)
                 }
+            } else if let error {
+                failure = error.localizedDescription
+            } else if statusCode != 200 {
+                failure = "HTTP \(statusCode)"
+            } else {
+                failure = "bad profile list"
             }
             self.lock.lock()
             self.fetching = false
-            if !ok {
+            if ok {
+                self.lastSync = Date().timeIntervalSince1970
+                self.lastError = nil
+            } else {
                 self.nextFetch = CFAbsoluteTimeGetCurrent() + 60.0
+                self.lastError = failure
             }
             self.lock.unlock()
+            if let failure {
+                sgDiagNote("badges: \(failure)")
+            }
             if changed {
                 DispatchQueue.main.async {
                     NotificationCenter.default.post(name: sgBadgesDidUpdateNotification, object: nil)
                 }
             }
         }).resume()
+    }
+
+    func forceRefresh() {
+        self.lock.lock()
+        self.nextFetch = 0.0
+        self.lock.unlock()
+        self.refreshIfNeeded()
+    }
+
+    func syncInfo() -> SGBadgesSyncInfo {
+        self.lock.lock()
+        let info = SGBadgesSyncInfo(badgeCount: self.badges.count, frameCount: self.frames.count, bannerCount: self.banners.count, lastSync: self.lastSync, lastError: self.lastError, isFetching: self.fetching)
+        self.lock.unlock()
+        return info
     }
 
     func badge(_ peerId: PeerId) -> Int64? {
@@ -191,17 +222,57 @@ private final class SGBadgesStore {
 
 private let sgBadgesStore = SGBadgesStore()
 
-// The custom emoji document shown as the peer's badge next to its name, if any.
+public struct SGBadgesSyncInfo: Equatable {
+    public let badgeCount: Int
+    public let frameCount: Int
+    public let bannerCount: Int
+    public let lastSync: Double?
+    public let lastError: String?
+    public let isFetching: Bool
+}
+
+// The custom emoji document shown as the peer's badge next to its name, if any (Settings > StaticGram > Badges).
 public func sgBadgeFileId(_ peerId: PeerId) -> Int64? {
+    if !sgSetting(.showBadges) {
+        return nil
+    }
     return sgBadgesStore.badge(peerId)
+}
+
+// The badge next to message author names (single status slot), if shown there.
+public func sgBadgeFileIdForMessages(_ peerId: PeerId) -> Int64? {
+    if !sgSetting(.badgesInMessages) {
+        return nil
+    }
+    return sgBadgeFileId(peerId)
+}
+
+// Where a name has one status slot (message authors, member lists): the badge replaces the emoji status.
+public func sgBadgePrefersOverStatus() -> Bool {
+    return sgSetting(.badgeOverStatus)
 }
 
 // The avatar frame of a user, if any (chats and channels have none).
 public func sgAvatarFrame(_ peerId: PeerId) -> SGAvatarFrame? {
+    if !sgSetting(.avatarFrames) {
+        return nil
+    }
     return sgBadgesStore.frame(peerId)
 }
 
 // The profile banner of a user, if any.
 public func sgProfileBanner(_ peerId: PeerId) -> SGProfileBanner? {
+    if !sgSetting(.profileBanners) {
+        return nil
+    }
     return sgBadgesStore.banner(peerId)
+}
+
+// Settings > StaticGram: download the profile list now.
+public func sgRefreshBadgesNow() {
+    sgBadgesStore.forceRefresh()
+}
+
+public func sgBadgesSyncInfo() -> SGBadgesSyncInfo {
+    return sgBadgesStore.syncInfo()
 }

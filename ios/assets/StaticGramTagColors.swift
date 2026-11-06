@@ -6,14 +6,16 @@ import MtProtoKit
 
 // StaticGram: member tag colors (Android MemberTagColors). A color picked for a participant's tag in a
 // megagroup lives on the server (sgtags.getTagColors, see TelegramApi/StaticGramSgTagsApi.swift); it is fetched
-// per chat at most every 30 s while messages of the chat are laid out and kept in UserDefaults, so it is
+// per chat at most every 5 min while messages of the chat are laid out and kept in UserDefaults, so it is
 // ready at the next launch. sgMemberTagColorsDidUpdateNotification makes open chats re-layout their messages.
 
 public let sgMemberTagColorsDidUpdateNotification = Notification.Name("StaticGramMemberTagColorsDidUpdate")
 
 private final class SGMemberTagColorsStore {
     private static let defaultsKey = "sg_member_tag_colors_v1"
-    private static let reloadInterval: Double = 30.0
+    // a fresh pick shows within 5 min (was 30 s: a getTagColors request per open chat every 30 s while
+    // messages lay out); Settings > StaticGram turns the colors off entirely
+    private static let reloadInterval: Double = 300.0
 
     private let lock = NSLock()
     // "<account peer id>:<channel id>" -> user id -> 0xRRGGBB
@@ -47,7 +49,7 @@ private final class SGMemberTagColorsStore {
     }
 
     func color(account: Account, channel: TelegramChannel, userId: PeerId) -> UInt32? {
-        guard case .group = channel.info else {
+        guard case .group = channel.info, sgSetting(.memberTagColors) else {
             return nil
         }
         let key = "\(account.peerId.id._internalGetInt64Value()):\(channel.id.id._internalGetInt64Value())"
