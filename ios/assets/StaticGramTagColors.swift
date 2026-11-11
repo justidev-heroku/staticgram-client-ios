@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
-import TelegramApi
+internal import TelegramApi
 import MtProtoKit
 
 // StaticGram: member tag colors (Android MemberTagColors). A color picked for a participant's tag in a

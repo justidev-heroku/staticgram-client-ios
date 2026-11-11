@@ -1,7 +1,7 @@
 import Foundation
 import SwiftSignalKit
 import MtProtoKit
-import TelegramApi
+internal import TelegramApi
 
 // StaticGram: client settings (Settings > StaticGram) and connection diagnostics.
 //

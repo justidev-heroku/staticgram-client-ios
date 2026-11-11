@@ -23,11 +23,8 @@ func sgShowLaunchSplash(window: UIWindow?, application: UIApplication) {
         // background launch (push, VoIP, background fetch): nothing to show
         return
     }
-    var isDark = false
-    if #available(iOS 13.0, *) {
-        let traitCollection = window.rootViewController?.traitCollection ?? window.traitCollection
-        isDark = traitCollection.userInterfaceStyle == .dark
-    }
+    let traitCollection = window.rootViewController?.traitCollection ?? window.traitCollection
+    let isDark = traitCollection.userInterfaceStyle == .dark
     let splashView = SGLaunchSplashView(frame: window.bounds, isDark: isDark)
     window.addSubview(splashView)
     splashView.start()

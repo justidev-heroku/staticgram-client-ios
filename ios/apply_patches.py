@@ -268,8 +268,8 @@ replace(STS,
         'if let range = buttonAttributedString.string.range(of: "#"), let starImage = state.cachedStarImage?.0 {',
         'if let range = buttonAttributedString.string.range(of: "#"), let starImage = sgIsTon ? state.cachedTonImage?.0 : state.cachedStarImage?.0 {')
 replace(STS,
-        "                        state?.buy(requestTopUp: { [weak controller] completion in\n",
-        "                        state?.buy(requestTopUp: { [weak controller] completion in\n"
+        "                        state?.buy(requestTopUp: { [weak controller, starsContext] completion in\n",
+        "                        state?.buy(requestTopUp: { [weak controller, starsContext] completion in\n"
         "                            if invoice.currency == \"TON\" {\n"
         "                                let sgBalance = state?.balance ?? StarsAmount.zero\n"
         "                                let sgNeeded = StarsAmount(value: max(0, invoice.totalAmount - sgBalance.value), nanos: 0)\n"
@@ -569,47 +569,17 @@ print(f"[patch] {GOS}: resale tile helpers appended")
 BATT = "submodules/SettingsUI/Sources/Data and Storage/EnergyUsageBatteryLevelItem.swift"
 replace(BATT, "import SliderComponent\n", "import SliderComponent\nimport LegacyComponents\n")
 replace(BATT,
-        "                        sliderView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((params.width - sliderSize.width) / 2.0), y: 36.0 + verticalInset), size: sliderSize)\n",
-        "                        sliderView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((params.width - sliderSize.width) / 2.0), y: 36.0 + verticalInset), size: sliderSize)\n"
+        "                        sliderView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels(params.leftInset + (params.width - params.leftInset - params.rightInset - sliderSize.width) / 2.0), y: 36.0 + verticalInset), size: sliderSize)\n",
+        "                        sliderView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels(params.leftInset + (params.width - params.leftInset - params.rightInset - sliderSize.width) / 2.0), y: 36.0 + verticalInset), size: sliderSize)\n"
         "                        // StaticGram: legacy slider (iOS < 26) tracks touches directly so the list pan cannot steal the drag\n"
         "                        if let sgLegacySlider = (sliderView as? SliderComponent.View)?.hitTestTarget as? TGPhotoEditorSliderView, sgLegacySlider.enablePanHandling {\n"
         "                            sgLegacySlider.enablePanHandling = false\n"
         "                            sgLegacySlider.enableEdgeTap = true\n"
         "                        }\n")
 
-# ---------------------------------------------------------------- 4g. reply panel: no ghost text line on iOS < 26
-# The reply/forward/edit accessory panel renders the text twice: the visible `text` (with
-# textRenderInsets 2pt) and `tintText`, a black copy used as a luminance mask on the legacy
-# GlassBackgroundView foreground (iOS < 26). The mask copy had no insets but sits at the same
-# origin, so the cut-out was 2pt off the visible text -> doubled ("ghost") line (iPhone XR).
-# Give the mask copy the same insets. The title has no mask copy.
-CIMAP = "submodules/TelegramUI/Components/Chat/ChatInputMessageAccessoryPanel/Sources/ChatInputMessageAccessoryPanel.swift"
-replace(CIMAP,
-        "                    text: .plain(tintTextString),\n"
-        "                )),\n",
-        "                    text: .plain(tintTextString),\n"
-        "                    insets: textRenderInsets\n"
-        "                )),\n")
+# ---------------------------------------------------------------- 4g. (fixed upstream in 13.1: the reply panel tint copy has textRenderInsets)
 
-# ---------------------------------------------------------------- 4h. gift upgrade: skip shows the real backdrop/symbol
-# After an upgrade the header renders .unique(previewAttributes, gift) and, while previewBackdropIndex /
-# previewPatternIndex != -1, overrides the real gift's backdrop/pattern with a random preview one. The
-# indices were reset to -1 only in tick() in the .spinning state; skipAnimation() reveals backdrop, pattern
-# and model at once, revealing the model switches the spinner to .decelerating, so the reset never ran
-# and the last random backdrop (and sometimes symbol) stayed. Reset them as soon as they are revealed.
-GCC = "submodules/TelegramUI/Components/Gifts/GiftAnimationComponent/Sources/GiftCompositionComponent.swift"
-replace(GCC,
-        "                if let previewAttributes = previewAttributesOpt, !previewAttributes.isEmpty {\n"
-        "                    if self.previewPatternIndex != -1, case let .pattern(_, file, _) = self.previewPatterns[Int(self.previewPatternIndex)] {\n",
-        "                if let previewAttributes = previewAttributesOpt, !previewAttributes.isEmpty {\n"
-        "                    // StaticGram: revealed attributes always show the real gift (skip path never reaches tick() .spinning)\n"
-        "                    if component.revealedAttributes.contains(.pattern) {\n"
-        "                        self.previewPatternIndex = -1\n"
-        "                    }\n"
-        "                    if component.revealedAttributes.contains(.backdrop) {\n"
-        "                        self.previewBackdropIndex = -1\n"
-        "                    }\n"
-        "                    if self.previewPatternIndex != -1, case let .pattern(_, file, _) = self.previewPatterns[Int(self.previewPatternIndex)] {\n")
+# ---------------------------------------------------------------- 4h. (fixed upstream in 13.1: revealed attributes reset the preview indices)
 
 # ---------------------------------------------------------------- 4i. chat bubble: author name tap is not stolen by the emoji status
 # The emoji-status button sat right after the name with insetBy(dx: -2, dy: -3): it started 1pt inside the
@@ -656,9 +626,7 @@ replace(CCEPN,
 
 # ---------------------------------------------------------------- 4j. iOS system UI: StaticGram name + logo
 # CallKit banner / lock-screen call UI / Phone recents showed "TELEGRAM" and the paper plane.
-replace("submodules/TelegramCallsUI/Sources/CallKitIntegration.swift",
-        'CXProviderConfiguration(localizedName: "Telegram")',
-        f'CXProviderConfiguration(localizedName: "{APP_NAME}")')
+# (13.x: CXProviderConfiguration() without localizedName shows CFBundleDisplayName = StaticGram already)
 # iconTemplateImageData = Call/CallKitLogo: template (only alpha is used), 40x40pt, white logo on transparent.
 callkit_dir = path("submodules/TelegramUI/Images.xcassets/Call/CallKitLogo.imageset")
 with open(os.path.join(callkit_dir, "Contents.json")) as f:
@@ -805,9 +773,11 @@ public func collectibleNumberText(_ gift: StarGift.UniqueGift) -> String {
 print(f"[patch] {GIFTLABEL}: added")
 
 # formatCollectibleNumber(<uniqueGift>.number, ...) -> formatCollectibleNumber(<uniqueGift>, ...).
-# Every receiver below is a StarGift.UniqueGift (checked against release-12.9.2).
+# Every receiver below is a StarGift.UniqueGift (checked against release-13.1.2).
 COLLECTIBLE_NUMBER_SITES = [
-    ("submodules/TelegramStringFormatting/Sources/ServiceMessageStrings.swift", 7),
+    ("submodules/TelegramStringFormatting/Sources/ServiceMessageStrings.swift", 6),
+    ("submodules/TelegramUI/Components/Wallet/WalletTransactionScreen/Sources/WalletTransactionScreen.swift", 1),
+    ("submodules/TelegramUI/Components/Wallet/WalletCollectibleScreen/Sources/WalletCollectibleScreen.swift", 1),
     ("submodules/TelegramUI/Components/Stars/StarsWithdrawalScreen/Sources/StarsWithdrawalScreen.swift", 1),
     ("submodules/TelegramUI/Components/Stars/StarsTransactionScreen/Sources/StarsTransactionScreen.swift", 1),
     ("submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources/StarsTransactionsListPanelComponent.swift", 2),
@@ -829,7 +799,7 @@ COLLECTIBLE_NUMBER_SITES = [
 ]
 for rel, n in COLLECTIBLE_NUMBER_SITES:
     text = read(rel)
-    result, found = re.subn(r"formatCollectibleNumber\((uniqueGift|uniqueGiftValue|selectedMainGift|gift)\.number, ",
+    result, found = re.subn(r"formatCollectibleNumber\((uniqueGift|uniqueGiftValue|selectedMainGift|gift|headerGift)\.number, ",
                             r"formatCollectibleNumber(\1, ", text)
     if found != n:
         sys.exit(f"[patch] {rel}: collectible number expected {n} match(es), found {found}")
@@ -879,36 +849,7 @@ assert f'let sgServerCfgPublicKey = "{cfg_key_der}"\n' in sg_server_swift, \
 assert 'type=TXT' in sg_server_swift and 'getaddrinfo' not in sg_server_swift, "StaticGramServer.swift: unsigned lookup is back"
 print("[patch] signed TXT key matches server_rsa.pub")
 
-# ---------------------------------------------------------------- 4o. gift view: close / "..." buttons stay on screen
-# GiftViewSheetContent is not scrollable; SheetComponent pins it to the bottom of the screen, so when the content
-# (owned unique gift: 314pt header + attributes table + buttons) is taller than the screen, its top - the NFT preview
-# with the close and "..." (copy link / share) buttons at y=16 - slides under the status bar / Dynamic Island and
-# the "..." button can't be tapped. Upstream does the same; here the button row is pushed down just enough to stay
-# below the status bar (capped at half of the header, phones only; nothing changes when the sheet fits).
-replace("submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift",
-        "            context.add(buttons\n"
-        "                .position(CGPoint(x: context.availableSize.width / 2.0, y: 16.0 + buttons.size.height / 2.0))\n"
-        "            )\n"
-        "            \n"
-        "            let effectiveBottomInset: CGFloat = environment.metrics.isTablet ? 0.0 : environment.safeInsets.bottom\n"
-        "            return CGSize(width: context.availableSize.width, height: originY + 5.0 + effectiveBottomInset)\n",
-        "            let effectiveBottomInset: CGFloat = environment.metrics.isTablet ? 0.0 : environment.safeInsets.bottom\n"
-        "            let sgContentHeight = originY + 5.0 + effectiveBottomInset\n"
-        "            var sgButtonsY: CGFloat = 16.0\n"
-        "            if !environment.metrics.isTablet && environment.metrics.widthClass != .regular {\n"
-        "                let sgScreen = environment.deviceMetrics.screenSize\n"
-        "                let sgIsLandscape = environment.orientation?.isLandscape ?? false\n"
-        "                let sgScreenHeight = sgIsLandscape ? min(sgScreen.width, sgScreen.height) : max(sgScreen.width, sgScreen.height)\n"
-        "                let sgGlassInset: CGFloat = sgIsLandscape ? 0.0 : 6.0\n"
-        "                let sgVisibleTop = sgScreenHeight - sgGlassInset - sgContentHeight\n"
-        "                let sgTopLimit = max(environment.statusBarHeight, environment.safeInsets.top) + 8.0\n"
-        "                sgButtonsY = min(max(16.0, sgTopLimit - sgVisibleTop), max(16.0, floor(headerHeight * 0.5)))\n"
-        "            }\n"
-        "            context.add(buttons\n"
-        "                .position(CGPoint(x: context.availableSize.width / 2.0, y: sgButtonsY + buttons.size.height / 2.0))\n"
-        "            )\n"
-        "            \n"
-        "            return CGSize(width: context.availableSize.width, height: sgContentHeight)\n")
+# ---------------------------------------------------------------- 4o. (fixed upstream in 13.1: the gift sheet scrolls within its maximum height)
 
 # ---------------------------------------------------------------- 4p. launch: animated logo (Android parity)
 # LaunchScreen.xib is already empty (systemBackgroundColor = white / black), nothing to remove there.
@@ -1248,14 +1189,11 @@ print(f"[patch] SharedAccountContext.swift: APNs sandbox from the profile ({n})"
 # (unique gift service message, joined via community, hidden user status, pending link preview, draft typing
 # actions) and maps them onto 228 objects. assets/StaticGramSettings.swift records what still fails (unknown
 # constructors via the TelegramApi logger, chat list request errors) for Settings > StaticGram > Diagnostics.
-shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramLayerCompat.swift"),
-                path("submodules/TelegramApi/Sources/StaticGramLayerCompat.swift"))
-replace("submodules/TelegramApi/Sources/Api0.swift",
-        "    return dict\n}()\n",
-        "    sgRegisterLayerCompatParsers(&dict) // StaticGram: layer 229 objects, see 4w\n    return dict\n}()\n")
+# Since release-13.1.2 the client is layer 232, newer than the layer 229 objects this compat read, so
+# StaticGramLayerCompat.swift is gone (TelegramApi is generated from swift_scheme.tl at build time now).
 shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramSettings.swift"),
                 path("submodules/TelegramCore/Sources/StaticGramSettings.swift"))
-print("[patch] TelegramApi/StaticGramLayerCompat.swift, TelegramCore/StaticGramSettings.swift added")
+print("[patch] TelegramCore/StaticGramSettings.swift added")
 replace("submodules/TelegramCore/Sources/Utils/Log.swift",
         "    setTelegramApiLogger({ what in\n",
         "    setTelegramApiLogger({ what in\n"
@@ -1312,8 +1250,8 @@ shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramSettingsController.swift
                 path(PEERINFO + "StaticGramSettingsController.swift"))
 print("[patch] PeerInfoScreen/Sources/StaticGramSettingsController.swift added")
 replace(PEERINFO + "PeerInfoScreen.swift",
-        "    case stars\n    case ton\n}\n",
-        "    case stars\n    case ton\n    case staticGram // StaticGram, see 4w\n}\n")
+        "    case stars\n    case ton\n    case wallet\n}\n",
+        "    case stars\n    case ton\n    case wallet\n    case staticGram // StaticGram, see 4w\n}\n")
 replace(PEERINFO + "PeerInfoScreenSettingsActions.swift",
         "        case .ton:\n"
         "            if let tonContext = self.controller?.tonContext {\n"
@@ -1365,11 +1303,11 @@ replace(MTRMS,
         "                    MTRpcError *rpcError = nil;\n"
         "                    NSData *sgFailedResponse = nil;\n")
 replace(MTRMS,
-        "                        rpcResult = request.responseParser(unwrappedData);\n",
-        "                        rpcResult = request.responseParser(unwrappedData);\n"
-        "                        if (rpcResult == nil) {\n"
-        "                            sgFailedResponse = unwrappedData;\n"
-        "                        }\n")
+        "                            rpcResult = request.responseParser(resultData);\n",
+        "                            rpcResult = request.responseParser(resultData);\n"
+        "                            if (rpcResult == nil) {\n"
+        "                                sgFailedResponse = resultData;\n"
+        "                            }\n")
 replace(MTRMS,
         "                            MTLog(@\"[MTRequestMessageService#%p response for %\" PRId64 \" is error: %d: %@]\", self, request.requestContext.messageId, (int)rpcError.errorCode, rpcError.errorDescription);\n"
         "                        }\n",
@@ -1405,10 +1343,26 @@ replace("submodules/TelegramCore/Sources/State/AccountStateManagementUtils.swift
         "        return (network.request(Api.functions.updates.getChannelDifference(flags: 0, channel: inputChannel, filter: .channelMessagesFilterEmpty, pts: max(pollPts, 1), limit: limit))\n",
         "        return (network.request(Api.functions.updates.getChannelDifference(flags: 0, channel: inputChannel, filter: .channelMessagesFilterEmpty, pts: max(pollPts, 1), limit: limit))\n"
         "        |> sgTraceRpcDescribing(\"updates.getChannelDifference\", sgDescribeChannelDifference) // StaticGram, see 4y\n")
-replace("submodules/TelegramCore/Sources/Network/Network.swift",
-        "            connectionStatusDelegate.action = { [weak connectionStatus] info in\n",
-        "            connectionStatusDelegate.action = { [weak connectionStatus] info in\n"
+replace("submodules/TelegramCore/Sources/Network/MtProtoKitEngine.swift",
+        "                connectionStatusDelegate.action = { [weak delegate] info in\n",
+        "                connectionStatusDelegate.action = { [weak delegate] info in\n"
         "                sgDiagNoteConnection(connected: info.flags.contains(.Connected), updatingContext: info.flags.contains(.UpdatingConnectionContext), serviceTasks: info.flags.contains(.PerformingServiceTasks)) // StaticGram, see 4y\n")
+
+# ---------------------------------------------------------------- 4z. 13.x keychain groups on sideloaded builds
+# PasscodeCore (13.x) keeps the app passcode record and the wallet's secret envelopes in the keychain group
+# "group.<bundle id>"; AccountManager opens the accounts database through it at launch. Sideloading can rename
+# or drop the App Group (see 3.), then every such item fails with errSecMissingEntitlement. Not entitled ->
+# the app's own default keychain group (assets/StaticGramKeychainGroup.swift).
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramKeychainGroup.swift"),
+                path("submodules/PasscodeCore/Sources/StaticGramKeychainGroup.swift"))
+replace("submodules/PasscodeCore/Sources/Passcode.swift",
+        "        query[kSecAttrAccessGroup as String] = try account.hasPrefix(\"biometric.\") ? self.environment.privateAccessGroup() : self.environment.sharedAccessGroup()\n",
+        "        let sgGroup = try account.hasPrefix(\"biometric.\") ? self.environment.privateAccessGroup() : self.environment.sharedAccessGroup()\n"
+        "        // StaticGram: no App Group entitlement (sideloaded) -> the app's default keychain group, see 4z\n"
+        "        if sgKeychainAccessGroupUsable(sgGroup) {\n"
+        "            query[kSecAttrAccessGroup as String] = sgGroup\n"
+        "        }\n")
+print("[patch] PasscodeCore/StaticGramKeychainGroup.swift added")
 
 # ---------------------------------------------------------------- 5. build flags
 with open(path(".bazelrc"), "a") as f:

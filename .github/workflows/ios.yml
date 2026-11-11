@@ -17,14 +17,14 @@ permissions:
   actions: write # drop previous Bazel caches (keep exactly one, 10 GB repo limit)
 
 env:
-  TG_TAG: release-12.9.2
-  XCODE_APP: /Applications/Xcode_26.2.app
+  # Telegram-iOS 13.1.2 (API layer 232) needs Xcode 27.1 / Bazel 9.2.0 (versions.json; Make.py fetches Bazel)
+  TG_TAG: release-13.1.2
   BUNDLE_ID: com.staticgram.ios
   APP_NAME: StaticGram
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 350
     env:
       LANG: en_US.UTF-8
@@ -34,6 +34,18 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: sg
+
+      - name: Pick Xcode
+        run: |
+          ls -la /Applications | grep -i xcode || true
+          # 27.1 when the image has it, else the newest 27.x; resolved, since Xcode_27.x.app may be a symlink
+          X=""
+          for c in /Applications/Xcode_27.1*.app; do [ -e "$c" ] && X="$c" && break; done
+          [ -n "$X" ] || X=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$X" ] || { echo "no Xcode 27 on this image"; exit 1; }
+          X=$(cd "$X" && pwd -P)
+          echo "XCODE_APP=$X" >> "$GITHUB_ENV"
+          echo "using $X"
 
       - name: Free disk space
         run: |
@@ -63,7 +75,7 @@ jobs:
           T=$(mktemp -d)
           sed -e '/^import Display$/d' -e '/^import TelegramCore$/d' sg/ios/assets/StaticGramAvatarFramesNode.swift > "$T/StaticGramAvatarFramesNode.swift"
           xcrun --sdk iphoneos swiftc -typecheck -warnings-as-errors -swift-version 5 \
-            -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios13.0 \
+            -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios15.0 \
             sg/ios/assets/StaticGramAvatarFrames.swift "$T/StaticGramAvatarFramesNode.swift" sg/ios/ci/avatar_frames_stubs.swift
 
       - name: Clone Telegram-iOS ${{ env.TG_TAG }}

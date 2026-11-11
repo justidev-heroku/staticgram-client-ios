@@ -1831,11 +1831,7 @@ private final class SGAvatarFrameAnimator: NSObject {
                 displayLink.isPaused = false
             } else {
                 let displayLink = CADisplayLink(target: self, selector: #selector(self.displayLinkEvent(_:)))
-                if #available(iOS 15.0, *) {
-                    displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 15.0, maximum: 30.0, preferred: 30.0)
-                } else {
-                    displayLink.preferredFramesPerSecond = 30
-                }
+                displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 15.0, maximum: 30.0, preferred: 30.0)
                 displayLink.add(to: RunLoop.main, forMode: RunLoop.Mode.common)
                 self.displayLink = displayLink
             }
