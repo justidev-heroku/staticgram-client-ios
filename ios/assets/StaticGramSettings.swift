@@ -361,7 +361,7 @@ func sgInstallRpcFailureObserver() {
 
 // MARK: - Connection
 
-public let sgClientApiLayer: Int = 228
+public let sgClientApiLayer: Int = 232
 
 public func sgServerStatusText() -> String {
     if let ip = sgResolvedServerIp() {

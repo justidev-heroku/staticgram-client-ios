@@ -1251,7 +1251,7 @@ shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramSettingsController.swift
 print("[patch] PeerInfoScreen/Sources/StaticGramSettingsController.swift added")
 replace(PEERINFO + "PeerInfoScreen.swift",
         "    case stars\n    case ton\n    case wallet\n}\n",
-        "    case stars\n    case ton\n    case wallet\n    case staticGram // StaticGram, see 4w\n}\n")
+        "    case stars\n    case ton\n    case wallet\n    case staticGram // StaticGram, see 4w\n    case staticGramMoney // StaticGram, see 4za\n}\n")
 replace(PEERINFO + "PeerInfoScreenSettingsActions.swift",
         "        case .ton:\n"
         "            if let tonContext = self.controller?.tonContext {\n"
@@ -1262,7 +1262,9 @@ replace(PEERINFO + "PeerInfoScreenSettingsActions.swift",
         "                push(self.context.sharedContext.makeStarsTransactionsScreen(context: self.context, starsContext: tonContext))\n"
         "            }\n"
         "        case .staticGram:\n"
-        "            push(staticGramSettingsController(context: self.context))\n")
+        "            push(staticGramSettingsController(context: self.context))\n"
+        "        case .staticGramMoney:\n"
+        "            push(staticGramMoneyController(context: self.context))\n")
 replace(PEERINFO + "PeerInfoSettingsItems.swift",
         "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 3, text: presentationData.strings.Settings_Appearance, icon: PresentationResourcesSettings.appearance, action: {\n"
         "        interaction.openSettings(.appearance)\n"
@@ -1273,6 +1275,9 @@ replace(PEERINFO + "PeerInfoSettingsItems.swift",
         "    // StaticGram, see 4w\n"
         "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 70, text: \"StaticGram\", icon: PresentationResourcesSettings.business, action: {\n"
         "        interaction.openSettings(.staticGram)\n"
+        "    }))\n"
+        "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 71, text: presentationData.strings.baseLanguageCode.hasPrefix(\"ru\") ? \"Деньги\" : \"Money\", icon: PresentationResourcesSettings.gramEarnings, action: {\n"
+        "        interaction.openSettings(.staticGramMoney)\n"
         "    }))\n")
 
 # ---------------------------------------------------------------- 4x. MTProto failures into the diagnostics
@@ -1363,6 +1368,20 @@ replace("submodules/PasscodeCore/Sources/Passcode.swift",
         "            query[kSecAttrAccessGroup as String] = sgGroup\n"
         "        }\n")
 print("[patch] PasscodeCore/StaticGramKeychainGroup.swift added")
+
+# ---------------------------------------------------------------- 4za. Money (Android SGMoneyActivity)
+# Custodial GRAM + Stars on the StaticGram server: balances, send to a user / GRAM to an address, money privacy.
+# Private TL (gramwallet.*, sgcard.*) in TelegramApi, Signals in TelegramCore, Settings > Money in PeerInfoScreen.
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramMoneyApi.swift"),
+                path("submodules/TelegramApi/Sources/StaticGramMoneyApi.swift"))
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramMoney.swift"),
+                path("submodules/TelegramCore/Sources/StaticGramMoney.swift"))
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramMoneyController.swift"),
+                path(PEERINFO + "StaticGramMoneyController.swift"))
+replace("submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD",
+        "        \"//submodules/AccountContext\",\n",
+        "        \"//submodules/AccountContext\",\n        \"//submodules/PromptUI\", # StaticGram, see 4za\n")
+print("[patch] Money: TelegramApi/StaticGramMoneyApi.swift, TelegramCore/StaticGramMoney.swift, PeerInfoScreen/StaticGramMoneyController.swift added")
 
 # ---------------------------------------------------------------- 5. build flags
 with open(path(".bazelrc"), "a") as f:
