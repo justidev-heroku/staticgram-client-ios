@@ -1217,6 +1217,8 @@ shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramSettingsController.swift
 print("[patch] PeerInfoScreen/Sources/StaticGramSettingsController.swift added")
 shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramFrameController.swift"), path(PEERINFO + "StaticGramFrameController.swift"))
 shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramBannerController.swift"), path(PEERINFO + "StaticGramBannerController.swift"))
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramBannerUpload.swift"),
+                path("submodules/TelegramCore/Sources/TelegramEngine/Messages/StaticGramBannerUpload.swift"))
 shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramAppearanceController.swift"), path(PEERINFO + "StaticGramAppearanceController.swift"))
 replace(PEERINFO + "PeerInfoScreen.swift",
         "    case stars\n    case ton\n    case wallet\n}\n",

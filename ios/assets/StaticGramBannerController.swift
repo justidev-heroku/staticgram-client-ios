@@ -117,7 +117,7 @@ private final class SGBannerController: UIViewController, UIImagePickerControlle
                     image.draw(in: CGRect(origin: .zero, size: size))
                 }
                 guard let data = scaled.jpegData(compressionQuality: 0.86), data.count <= 5 * 1024 * 1024 else { self.failed(); return }
-                self.upload(data, fileName: "banner.jpg", mime: "image/jpeg", attributes: [])
+                self.upload(data, fileName: "banner.jpg", mime: "image/jpeg")
             } else if let url = info[.mediaURL] as? URL {
                 self.prepareVideo(url)
             } else {
@@ -155,16 +155,14 @@ private final class SGBannerController: UIViewController, UIImagePickerControlle
                 guard let self else { return }
                 self.videoExport = nil
                 guard let data else { self.failed(); return }
-                self.upload(data, fileName: "banner.mp4", mime: "video/mp4", attributes: [])
+                self.upload(data, fileName: "banner.mp4", mime: "video/mp4")
             }
         }
     }
 
-    private func upload(_ data: Data, fileName: String, mime: String, attributes: [TelegramMediaFileAttribute]) {
+    private func upload(_ data: Data, fileName: String, mime: String) {
         self.setBusy(true)
-        let account = self.context.account
-        self.request.set((standaloneUploadedFile(postbox: account.postbox, network: account.network, peerId: account.peerId,
-            text: "", source: .data(data), mimeType: mime, attributes: [.FileName(fileName: fileName)] + attributes, hintFileIsLarge: false)
+        self.request.set((self.context.engine.messages.uploadStaticGramProfileBanner(data: data, fileName: fileName, mimeType: mime)
         |> deliverOnMainQueue).start(next: { [weak self] event in
             guard let self, case let .result(.media(reference)) = event else { return }
             guard let file = reference.media as? TelegramMediaFile, let document = file.resource as? CloudDocumentMediaResource else {

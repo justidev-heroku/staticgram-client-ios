@@ -1,6 +1,8 @@
 import json
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -36,6 +38,22 @@ def test_patched_version_and_reported_layer(source):
     assert re.search(r"currentLayer\(\) -> UInt \{\s+return 236\s+\}", serialization)
     settings = (core / "StaticGramSettings.swift").read_text()
     assert "Int(Serialization().currentLayer())" in settings
+
+
+def test_banner_upload_uses_engine_and_passes_upstream_postbox_check(source):
+    screen = source / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/StaticGramBannerController.swift"
+    code = screen.read_text()
+    assert "engine.messages.uploadStaticGramProfileBanner(data: data, fileName: fileName, mimeType: mime)" in code
+    assert "banner.jpg" in code and "banner.mp4" in code
+    assert "document.fileId" in code and "document.accessHash" in code
+
+    upload = source / "submodules/TelegramCore/Sources/TelegramEngine/Messages/StaticGramBannerUpload.swift"
+    assert "standaloneUploadedFile(" in upload.read_text()
+    result = subprocess.run(
+        [sys.executable, "build-system/Make/PostboxImportCheck.py"],
+        cwd=source, capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_gram_topup_does_not_depend_on_withdrawable_revenue(source):
