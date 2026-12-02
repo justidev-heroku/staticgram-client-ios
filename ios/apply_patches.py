@@ -308,15 +308,14 @@ if n_total < 5:
     sys.exit(f"[patch] fragment top-up sites: expected >=5, found {n_total}")
 print(f"[patch] fragment top-up -> @StaticGramAuthBot ({n_total} sites)")
 
-# --- GRAM balance screen: "Withdraw via Fragment" -> "Top Up GRAM" (bot)
+# --- GRAM balance screen: the TON action opens StaticGram top-up, even if revenue is zero.
 STR = "submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources/StarsTransactionsScreen.swift"
-replace(STR, "let balanceInfoRawString = environment.strings.Ton_WithdrawViaFragment_Info\n",
-        f'let balanceInfoRawString = {SG_RU} ? "Пополнение GRAM — через бота @StaticGramAuthBot. [Открыть >]()" : "Top up GRAM via @StaticGramAuthBot. [Open >]()"\n')
-replace(STR,
-        "component.context.sharedContext.openExternalUrl(context: component.context, urlContext: .generic, url: component.starsContext.ton ? environment.strings.Ton_WithdrawViaFragment_Info_URL : environment.strings.Stars_BotRevenue_Withdraw_Info_URL, forceExternal: false, presentationData: presentationData, navigationController: navigationController, dismissInput: {})",
-        f"if component.starsContext.ton {{ component.context.sharedContext.applicationBindings.openUrl(\"{SG_TOPUP_URL}\") }} else {{ component.context.sharedContext.openExternalUrl(context: component.context, urlContext: .generic, url: environment.strings.Stars_BotRevenue_Withdraw_Info_URL, forceExternal: false, presentationData: presentationData, navigationController: navigationController, dismissInput: {{}}) }}")
-replace(STR, "actionTitle: component.starsContext.ton ? environment.strings.Ton_WithdrawViaFragment :",
+replace(STR, "            let tonWithdrawAvailable = (self.revenueState?.balances.availableBalance.amount ?? StarsAmount.zero) > StarsAmount.zero\n", "")
+replace(STR, "actionTitle: component.starsContext.ton ? environment.strings.Ton_Withdraw :",
         f'actionTitle: component.starsContext.ton ? ({SG_RU} ? "Пополнить GRAM" : "Top Up GRAM") :')
+replace(STR,
+        "actionAvailable: (!premiumConfiguration.areStarsDisabled && !premiumConfiguration.isPremiumDisabled) && (!component.starsContext.ton || tonWithdrawAvailable),",
+        "actionAvailable: !premiumConfiguration.areStarsDisabled && !premiumConfiguration.isPremiumDisabled,")
 replace(STR,
         "                                if component.starsContext.ton {\n                                    component.withdraw()\n",
         "                                if component.starsContext.ton {\n"
@@ -382,7 +381,7 @@ else:
 # Version bump.
 with open(path("versions.json")) as f:
     versions = json.load(f)
-versions["app"] = os.environ.get("SG_APP_VERSION", "12.9.13")
+versions["app"] = os.environ.get("SG_APP_VERSION", versions["app"])
 with open(path("versions.json"), "w") as f:
     json.dump(versions, f, indent=4)
 print(f"[patch] versions.json app = {versions['app']}")
@@ -592,37 +591,7 @@ replace(BUBBLE,
         "                // StaticGram: status tap target = icon frame only, never over the author name\n"
         "                credibilityButtonNode.frame = credibilityIconFrame\n")
 
-# ---------------------------------------------------------------- 4k. context menu: message does not vanish after "Copy"
-# PortalTransitionStaging.enter() moves contentNode.view into a temporary wrapper via UIKit, so ASDK still
-# reports the old supernode. If the menu is dismissed before the open animation settled (fast tap on
-# "Copy"), settle(into:) calls addSubnode on the node that is already the supernode: ASDK returns early
-# (ASDisplayNode.mm _addSubnode: oldParent == self), the view stays in the wrapper and is removed with it.
-# The bubble is gone until the chat is reopened. Fix: when the supernode already matches, move the view.
-CCEPN = "submodules/TelegramUI/Components/ContextControllerImpl/Sources/ContextControllerExtractedPresentationNode.swift"
-replace(CCEPN,
-        "            case let .node(containingNode):\n"
-        "                offsetContainerNode.addSubnode(containingNode.contentNode)\n",
-        "            case let .node(containingNode):\n"
-        "                // StaticGram: addSubnode is a no-op when the supernode already matches, see 4k\n"
-        "                if containingNode.contentNode.supernode === offsetContainerNode {\n"
-        "                    offsetContainerNode.view.addSubview(containingNode.contentNode.view)\n"
-        "                } else {\n"
-        "                    offsetContainerNode.addSubnode(containingNode.contentNode)\n"
-        "                }\n")
-replace(CCEPN,
-        "            case let .node(containingNode):\n"
-        "                containingNode.addSubnode(containingNode.contentNode)\n"
-        "            case let .view(containingView):\n"
-        "                containingView.addSubview(containingView.contentView)\n",
-        "            case let .node(containingNode):\n"
-        "                // StaticGram: addSubnode is a no-op when the supernode already matches, see 4k\n"
-        "                if containingNode.contentNode.supernode === containingNode {\n"
-        "                    containingNode.view.addSubview(containingNode.contentNode.view)\n"
-        "                } else {\n"
-        "                    containingNode.addSubnode(containingNode.contentNode)\n"
-        "                }\n"
-        "            case let .view(containingView):\n"
-        "                containingView.addSubview(containingView.contentView)\n")
+# ---------------------------------------------------------------- 4k. Upstream restores the staged content view after copying.
 
 # ---------------------------------------------------------------- 4j. iOS system UI: StaticGram name + logo
 # CallKit banner / lock-screen call UI / Phone recents showed "TELEGRAM" and the paper plane.
@@ -773,27 +742,27 @@ public func collectibleNumberText(_ gift: StarGift.UniqueGift) -> String {
 print(f"[patch] {GIFTLABEL}: added")
 
 # formatCollectibleNumber(<uniqueGift>.number, ...) -> formatCollectibleNumber(<uniqueGift>, ...).
-# Every receiver below is a StarGift.UniqueGift (checked against release-13.1.2).
+# Every receiver below is a StarGift.UniqueGift (checked against release-13.5).
 COLLECTIBLE_NUMBER_SITES = [
-    ("submodules/TelegramStringFormatting/Sources/ServiceMessageStrings.swift", 6),
+    ("submodules/TelegramStringFormatting/Sources/ServiceMessageStrings.swift", 7),
     ("submodules/TelegramUI/Components/Wallet/WalletTransactionScreen/Sources/WalletTransactionScreen.swift", 1),
     ("submodules/TelegramUI/Components/Wallet/WalletCollectibleScreen/Sources/WalletCollectibleScreen.swift", 1),
-    ("submodules/TelegramUI/Components/Stars/StarsWithdrawalScreen/Sources/StarsWithdrawalScreen.swift", 1),
+    ("submodules/TelegramUI/Components/Stars/StarsWithdrawalScreen/Sources/StarsWithdrawalScreen.swift", 2),
     ("submodules/TelegramUI/Components/Stars/StarsTransactionScreen/Sources/StarsTransactionScreen.swift", 1),
     ("submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources/StarsTransactionsListPanelComponent.swift", 2),
     ("submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftSaleAlertController.swift", 1),
     ("submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftValueScreen.swift", 1),
     ("submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftOfferAlertController.swift", 1),
     ("submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftTransferAlertController.swift", 2),
-    ("submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift", 8),
+    ("submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift", 10),
     ("submodules/TelegramUI/Components/Gifts/GiftCraftScreen/Sources/GiftCraftScreen.swift", 2),
     ("submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftPurchaseAlertController.swift", 1),
     ("submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftWithdrawAlertController.swift", 1),
     ("submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftContextPreviewController.swift", 1),
     ("submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift", 1),
     ("submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoGiftsPaneNode.swift", 5),
-    ("submodules/TelegramUI/Components/Chat/ChatMessageGiftBubbleContentNode/Sources/ChatMessageGiftBubbleContentNode.swift", 3),
-    ("submodules/TelegramUI/Components/Chat/ChatMessageGiftOfferBubbleContentNode/Sources/ChatMessageGiftOfferBubbleContentNode.swift", 1),
+    ("submodules/TelegramUI/Components/Chat/ChatMessageGiftBubbleContentNode/Sources/ChatMessageGiftBubbleContentNode.swift", 4),
+    ("submodules/TelegramUI/Components/Chat/ChatMessageGiftOfferBubbleContentNode/Sources/ChatMessageGiftOfferBubbleContentNode.swift", 3),
     ("submodules/TelegramUI/Sources/SharedAccountContext.swift", 1),
     ("submodules/StatisticsUI/Sources/StarsTransactionItem.swift", 2),
 ]
@@ -829,10 +798,10 @@ for rel, old, new in [
      '"#\\(gift.number)"', '"#\\(collectibleNumberText(gift))"'),
     ("submodules/TelegramUI/Components/Gifts/GiftOptionsScreen/Sources/GiftOptionsScreen.swift",
      '"#\\(gift.number)"', '"#\\(collectibleNumberText(gift))"'),
-    ("submodules/TelegramUI/Components/Settings/PeerNameColorScreen/Sources/GiftListItemComponent.swift",
-     '"#\\(gift.number)"', '"#\\(collectibleNumberText(gift))"'),
 ]:
     replace(rel, old, new)
+replace("submodules/TelegramUI/Components/Settings/PeerNameColorScreen/Sources/GiftListItemComponent.swift",
+        '"#\\(gift.number)"', '"#\\(collectibleNumberText(gift))"', count=2)
 
 # ---------------------------------------------------------------- 4n. server address: only RSA-signed TXT (Android parity)
 # The resolver used to take dc.staticgram.top A records from system DNS, then DoH, unsigned: a poisoned resolver
@@ -1136,11 +1105,13 @@ replace(CHATC,
         "        }\n")
 replace(CHATC,
         "    deinit {\n"
+        "        self.isOnScreenPromise.set(false)\n"
         "        let _ = ChatControllerCount.modify { value in\n",
         "    deinit {\n"
         "        for sgObserver in self.sgRelayoutObservers {\n"
         "            NotificationCenter.default.removeObserver(sgObserver)\n"
         "        }\n"
+        "        self.isOnScreenPromise.set(false)\n"
         "        let _ = ChatControllerCount.modify { value in\n")
 
 # ---------------------------------------------------------------- 4u. sg://update (Android LaunchActivity)
@@ -1180,36 +1151,31 @@ if n != 2:
 write("submodules/TelegramUI/Sources/SharedAccountContext.swift", text)
 print(f"[patch] SharedAccountContext.swift: APNs sandbox from the profile ({n})")
 
-# ---------------------------------------------------------------- 4w. layer 229 objects, diagnostics, Settings > StaticGram
-# The client is layer 228 (release-12.9.2), the server and Android are layer 229. One object of a constructor
-# the client does not know makes the whole reply unparsable; MTRequestMessageService then answers
-# TL_PARSING_ERROR and resends the request every 2 s for good. For messages.getDialogs (the last message, user
-# and chat of every dialog) that is a chat list stuck in its loading state behind "You have no conversations
-# yet" + "Your contacts". assets/StaticGramLayerCompat.swift reads the layer 229 data constructors that differ
-# (unique gift service message, joined via community, hidden user status, pending link preview, draft typing
-# actions) and maps them onto 228 objects. assets/StaticGramSettings.swift records what still fails (unknown
-# constructors via the TelegramApi logger, chat list request errors) for Settings > StaticGram > Diagnostics.
-# Since release-13.1.2 the client is layer 232, newer than the layer 229 objects this compat read, so
-# StaticGramLayerCompat.swift is gone (TelegramApi is generated from swift_scheme.tl at build time now).
+# ---------------------------------------------------------------- 4w. Diagnostics and Settings > StaticGram
 shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramSettings.swift"),
                 path("submodules/TelegramCore/Sources/StaticGramSettings.swift"))
 print("[patch] TelegramCore/StaticGramSettings.swift added")
 replace("submodules/TelegramCore/Sources/Utils/Log.swift",
         "    setTelegramApiLogger({ what in\n",
         "    setTelegramApiLogger({ what in\n"
-        "        sgDiagNoteApi(what as String) // StaticGram: unknown constructors, see 4w\n")
-replace("submodules/TelegramCore/Sources/State/FetchChatList.swift",
-        "            let requestChats = network.request(Api.functions.messages.getDialogs(flags: flags, folderId: requestFolderId, offsetDate: timestamp, offsetId: id, offsetPeer: peer, limit: limit, hash: hash))\n"
-        "            |> retryRequest\n",
-        "            let requestChats = network.request(Api.functions.messages.getDialogs(flags: flags, folderId: requestFolderId, offsetDate: timestamp, offsetId: id, offsetPeer: peer, limit: limit, hash: hash))\n"
-        "            |> sgTraceRpc(\"messages.getDialogs\") // StaticGram diagnostics, see 4w\n"
-        "            |> retryRequest\n")
-replace("submodules/TelegramCore/Sources/State/FetchChatList.swift",
-        "                additionalPinnedChats = network.request(Api.functions.messages.getPinnedDialogs(folderId: folderId))\n"
-        "                |> retryRequestIfNotFrozen\n",
-        "                additionalPinnedChats = network.request(Api.functions.messages.getPinnedDialogs(folderId: folderId))\n"
-        "                |> sgTraceRpc(\"messages.getPinnedDialogs\") // StaticGram diagnostics, see 4w\n"
-        "                |> retryRequestIfNotFrozen\n")
+        "        sgDiagNoteApi(what as String) // StaticGram: unknown constructors\n")
+
+
+def trace_request(rel, prefix, trace):
+    text = read(rel)
+    pattern = rf"^(?P<indent> *){re.escape(prefix)}[^\n]*$"
+    result, count = re.subn(pattern, lambda match: f"{match[0]}\n{match['indent']}|> {trace}", text, flags=re.M)
+    if count != 1:
+        sys.exit(f"[patch] {rel}: expected one request starting with {prefix}, found {count}")
+    write(rel, result)
+    print(f"[patch] {rel}: {prefix} traced")
+
+
+chat_list = "submodules/TelegramCore/Sources/State/FetchChatList.swift"
+trace_request(chat_list, "let dialogsRequest = network.request(Api.functions.messages.getDialogs(",
+              'sgTraceRpc("messages.getDialogs")')
+trace_request(chat_list, "let pinnedRequest = network.request(Api.functions.messages.getPinnedDialogs(",
+              'sgTraceRpc("messages.getPinnedDialogs")')
 
 # Badges arrive ~1 s after launch (and every 5 min), after the chat list is laid out; nothing listened to
 # sgBadgesDidUpdateNotification, so badges showed only when a row happened to update. The chat list re-lays out
@@ -1331,23 +1297,16 @@ replace("submodules/TelegramCore/Sources/Utils/Log.swift",
 # context / performing service tasks) or the account state sync: getDifference repeated (a slice that never
 # ends), failing, or getChannelDifference never final. Each reply is described in the diagnostics (kind,
 # counts, pts) and MTProto status transitions are noted, so the report says which one.
-ASM = "submodules/TelegramCore/Sources/State/AccountStateManager.swift"
-replace(ASM,
-        "                        let request = network.request(Api.functions.updates.getDifference(flags: flags, pts: authorizedState.pts, ptsLimit: nil, ptsTotalLimit: ptsTotalLimit, date: authorizedState.date, qts: authorizedState.qts, qtsLimit: nil))\n",
-        "                        let request = network.request(Api.functions.updates.getDifference(flags: flags, pts: authorizedState.pts, ptsLimit: nil, ptsTotalLimit: ptsTotalLimit, date: authorizedState.date, qts: authorizedState.qts, qtsLimit: nil))\n"
-        "                        |> sgTraceRpcDescribing(\"updates.getDifference\", sgDescribeDifference) // StaticGram, see 4y\n")
-replace(ASM,
-        "                    let request = network.request(Api.functions.updates.getDifference(flags: flags, pts: authorizedState.pts, ptsLimit: nil, ptsTotalLimit: ptsTotalLimit, date: Int32.max, qts: authorizedState.qts, qtsLimit: nil))\n",
-        "                    let request = network.request(Api.functions.updates.getDifference(flags: flags, pts: authorizedState.pts, ptsLimit: nil, ptsTotalLimit: ptsTotalLimit, date: Int32.max, qts: authorizedState.qts, qtsLimit: nil))\n"
-        "                    |> sgTraceRpcDescribing(\"updates.getDifference(background)\", sgDescribeDifference) // StaticGram, see 4y\n")
-replace(ASM,
-        "                        let appliedState = network.request(Api.functions.updates.getState())\n",
-        "                        let appliedState = network.request(Api.functions.updates.getState())\n"
-        "                        |> sgTraceRpcDescribing(\"updates.getState\", { state in \"pts \\(sgStatePts(state))\" }) // StaticGram, see 4y\n")
-replace("submodules/TelegramCore/Sources/State/AccountStateManagementUtils.swift",
-        "        return (network.request(Api.functions.updates.getChannelDifference(flags: 0, channel: inputChannel, filter: .channelMessagesFilterEmpty, pts: max(pollPts, 1), limit: limit))\n",
-        "        return (network.request(Api.functions.updates.getChannelDifference(flags: 0, channel: inputChannel, filter: .channelMessagesFilterEmpty, pts: max(pollPts, 1), limit: limit))\n"
-        "        |> sgTraceRpcDescribing(\"updates.getChannelDifference\", sgDescribeChannelDifference) // StaticGram, see 4y\n")
+state = "submodules/TelegramCore/Sources/State/"
+trace_request(state + "Sync/DifferencePolicy.swift", "let request = network.request(Api.functions.updates.getDifference(",
+              'sgTraceRpcDescribing("updates.getDifference", sgDescribeDifference)')
+trace_request(state + "AccountStateManager.swift", "let appliedState = network.request(Api.functions.updates.getState(",
+              r'sgTraceRpcDescribing("updates.getState", { state in "pts \(sgStatePts(state))" })')
+trace_request(state + "Sync/ChannelPolling.swift", "return (network.request(Api.functions.updates.getChannelDifference(",
+              'sgTraceRpcDescribing("updates.getChannelDifference", sgDescribeChannelDifference)')
+trace_request(state + "Core/SyncCoreChannelExecutors.swift", "return network.request(Api.functions.updates.getChannelDifference(",
+              'sgTraceRpcDescribing("updates.getChannelDifference", sgDescribeChannelDifference)')
+
 replace("submodules/TelegramCore/Sources/Network/MtProtoKitEngine.swift",
         "                connectionStatusDelegate.action = { [weak delegate] info in\n",
         "                connectionStatusDelegate.action = { [weak delegate] info in\n"

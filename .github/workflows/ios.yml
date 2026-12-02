@@ -17,8 +17,10 @@ permissions:
   actions: write # drop previous Bazel caches (keep exactly one, 10 GB repo limit)
 
 env:
-  # Telegram-iOS 13.1.2 (API layer 232) needs Xcode 27.1 / Bazel 9.2.0 (versions.json; Make.py fetches Bazel)
-  TG_TAG: release-13.1.2
+  # Telegram-iOS 13.5 needs Xcode 27.1 and Bazel 9.2.0 (versions.json).
+  TG_TAG: release-13.5
+  TG_COMMIT: 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
+  BUILD_NUMBER_BASE: 31000
   BUNDLE_ID: com.staticgram.ios
   APP_NAME: StaticGram
 
@@ -82,6 +84,7 @@ jobs:
         run: |
           git clone --depth 1 --branch "$TG_TAG" https://github.com/TelegramMessenger/Telegram-iOS.git tg
           cd tg
+          test "$(git rev-parse HEAD)" = "$TG_COMMIT"
           git submodule update --init --recursive --depth 1 --jobs 8 || git submodule update --init --recursive --jobs 8
           git submodule status --recursive | head -40
           cat versions.json
@@ -138,7 +141,7 @@ jobs:
             --continueOnError \
             --configurationPath="$PWD/build-input/sg-configuration.json" \
             --codesigningInformationPath="$PWD/sg-codesigning" \
-            --buildNumber=$((30000 + ${{ github.run_number }})) \
+            --buildNumber=$((BUILD_NUMBER_BASE + ${{ github.run_number }})) \
             --configuration=release_arm64 \
             --outputBuildArtifactsPath="$PWD/build/artifacts"
           ls -la build/artifacts
