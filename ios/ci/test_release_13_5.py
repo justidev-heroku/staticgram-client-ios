@@ -165,3 +165,31 @@ def test_profile_v2_renders_staticgram_frames_with_native_story_ring_priority(so
     assert "peer.flatMap { sgAvatarFrame($0.id) }" in code
     assert "self.storyRingScale = overlay.setSelection(selection, avatarSide: avatarSide)" in code
     assert "self.sgFrameOverlay = nil\n        let side = ProfileStoryRingMetrics.indicatorSide" in code
+
+
+def test_stars_receipt_survives_history_reload_and_opens_from_chat(source):
+    core = source / "submodules/TelegramCore/Sources/SyncCore/SyncCore_TelegramMediaAction.swift"
+    chat = source / "submodules/TelegramUI/Sources/ChatController.swift"
+    receipt = source / "submodules/TelegramUI/Sources/StaticGramStarsReceiptController.swift"
+    assert 'decodeOptionalInt64ForKey("sgStarsReceiptAmount")' in core.read_text()
+    assert 'encodeInt64(receipt.amount, forKey: "sgStarsReceiptAmount")' in core.read_text()
+    assert "additionalAttributes?.sgStarsReceipt != nil" in chat.read_text()
+    assert "self.push(staticGramStarsReceiptController" in chat.read_text()
+    assert "UIPasteboard.general.string = value" in receipt.read_text()
+
+
+def test_cards_use_the_selected_gifts_pattern(source):
+    cards = source / "submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/Panes/StaticGramCardsController.swift"
+    code = cards.read_text()
+    assert "if case let .pattern(_, file, _) = attribute" in code
+    assert "self.drawPattern(pattern)" in code
+    assert "self.layoutPattern()" in code
+
+
+def test_custodial_gram_uses_the_native_receipt_without_wallet_activation(source):
+    ui = source / "submodules/TelegramUI"
+    chat = (ui / "Sources/ChatController.swift").read_text()
+    receipt = (ui / "Components/Wallet/WalletTransactionScreen/Sources/WalletTransactionScreen.swift").read_text()
+    assert 'guard transactionId.hasPrefix("d:") || WalletConfiguration.with' in chat
+    assert "makeWalletTransactionScreen(" in chat
+    assert 'transaction.id.hasPrefix("d:") ? [] : [.action(item)]' in receipt

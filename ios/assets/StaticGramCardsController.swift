@@ -23,6 +23,8 @@ private final class SGCardsController: ViewController {
     private var busy = true
     private var selectedSticker: Int?
     private var stickerViews: [ComponentView<Empty>] = []
+    private var patternViews: [ComponentView<Empty>] = []
+    private var patternFile: TelegramMediaFile?
     private lazy var ownGifts = ProfileGiftsContext(account: self.context.account, peerId: self.context.account.peerId)
     private let giftsRequest = MetaDisposable()
 
@@ -143,6 +145,7 @@ private final class SGCardsController: ViewController {
         super.viewDidLayoutSubviews()
         self.gradient.frame = self.stage.bounds
         self.amount.frame = CGRect(x: 18, y: self.stage.bounds.height - 65, width: max(0, self.stage.bounds.width - 36), height: 45)
+        self.layoutPattern()
         self.layoutStickers()
     }
 
@@ -183,7 +186,54 @@ private final class SGCardsController: ViewController {
         self.sticker.isEnabled = !self.busy && (self.item?.stickers.count ?? 0) < 12
         self.drop.isEnabled = !self.busy && self.selectedSticker != nil
         self.save.isEnabled = !self.busy && self.item != self.data?.cards.first(where: { $0.kind == self.kind })
+        let pattern = self.item?.background?.attributes.compactMap { attribute -> TelegramMediaFile? in
+            if case let .pattern(_, file, _) = attribute { return file }
+            return nil
+        }.first
+        self.drawPattern(pattern)
         self.drawStickers()
+    }
+
+    private func drawPattern(_ file: TelegramMediaFile?) {
+        guard file != self.patternFile else { return }
+        self.patternFile = file
+        for component in self.patternViews {
+            component.view?.removeFromSuperview()
+        }
+        self.patternViews.removeAll()
+        guard let file else { return }
+        let size = CGSize(width: 48, height: 48)
+        for _ in 0 ..< 7 {
+            let component = ComponentView<Empty>()
+            let _ = component.update(transition: .immediate, component: AnyComponent(EmojiStatusComponent(
+                context: self.context, animationCache: self.context.animationCache, animationRenderer: self.context.animationRenderer,
+                content: .animation(content: .file(file: file), size: size, placeholderColor: .clear, themeColor: .white, loopMode: .count(1)),
+                size: size, isVisibleForAnimations: true, useSharedAnimation: true, action: nil
+            )), environment: {}, containerSize: size)
+            if let view = component.view {
+                view.isUserInteractionEnabled = false
+                view.accessibilityElementsHidden = true
+                view.alpha = 0.26
+                self.stage.insertSubview(view, belowSubview: self.amount)
+            }
+            self.patternViews.append(component)
+        }
+        self.layoutPattern()
+    }
+
+    private func layoutPattern() {
+        let positions: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (0.12, 0.16, 0.12, -0.3), (0.35, 0.12, 0.075, 0.4), (0.60, 0.25, 0.11, -0.45),
+            (0.86, 0.10, 0.12, 0.2), (0.92, 0.55, 0.14, 0.3), (0.23, 0.50, 0.11, -0.55), (0.68, 0.66, 0.075, 0.5)
+        ]
+        for (index, component) in self.patternViews.enumerated() {
+            guard let view = component.view else { continue }
+            let (x, y, scale, angle) = positions[index]
+            let side = self.stage.bounds.width * scale
+            view.bounds = CGRect(x: 0, y: 0, width: 48, height: 48)
+            view.center = CGPoint(x: x * self.stage.bounds.width, y: y * self.stage.bounds.height)
+            view.transform = CGAffineTransform(rotationAngle: angle).scaledBy(x: side / 48, y: side / 48)
+        }
     }
 
     private func drawStickers() {
