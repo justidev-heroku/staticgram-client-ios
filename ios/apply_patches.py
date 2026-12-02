@@ -1762,6 +1762,40 @@ replace(PROFILE_ROOT.removesuffix("Sources/") + "BUILD",
         '        "//submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes",\n'
         '        "//submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen",\n')
 
+# ---------------------------------------------------------------- Profile v2 avatar frame
+replace(v2_header, "    private var storyRingScale: CGFloat = 1.0\n",
+        "    private var storyRingScale: CGFloat = 1.0\n"
+        "    private var sgFrameSelection: SGAvatarFrame?\n"
+        "    private var sgFrameOverlay: SGAvatarFrameOverlay?\n")
+replace(v2_header, "        self.rest.avatarFrame = layout.avatarFrame\n",
+        "        self.rest.avatarFrame = layout.avatarFrame\n"
+        "        self.sgFrameSelection = ProfileHeaderView.avatarOverride(snapshot) == nil && snapshot.group?.topic == nil ? peer.flatMap { sgAvatarFrame($0.id) } : nil\n")
+replace(v2_header, "        guard let ring, avatarSide > 0.0 else {\n            self.storyRingScale = 1.0\n",
+        "        guard let ring, avatarSide > 0.0 else {\n"
+        "            self.storyRingScale = 1.0\n"
+        "            if avatarSide > 0.0, let selection = self.sgFrameSelection {\n"
+        "                let overlay = self.sgFrameOverlay ?? SGAvatarFrameOverlay(frame: .zero)\n"
+        "                if overlay.superview == nil {\n"
+        "                    self.avatarContainer.addSubview(overlay)\n"
+        "                    self.sgFrameOverlay = overlay\n"
+        "                }\n"
+        "                overlay.transform = .identity\n"
+        "                self.storyRingScale = overlay.setSelection(selection, avatarSide: avatarSide)\n"
+        "            } else {\n"
+        "                self.sgFrameOverlay?.removeFromSuperview()\n"
+        "                self.sgFrameOverlay = nil\n"
+        "            }\n")
+replace(v2_header, "        let side = ProfileStoryRingMetrics.indicatorSide(avatarSide: avatarSide)\n",
+        "        self.sgFrameOverlay?.removeFromSuperview()\n"
+        "        self.sgFrameOverlay = nil\n"
+        "        let side = ProfileStoryRingMetrics.indicatorSide(avatarSide: avatarSide)\n")
+replace(v2_header, "        if let ringView = self.storyRingView?.view {\n            writer.center(ringView, CGPoint(x: radius, y: radius))\n",
+        "        if let overlay = self.sgFrameOverlay {\n"
+        "            writer.center(overlay, CGPoint(x: radius, y: radius))\n"
+        "            writer.transform(overlay, avatarTransform)\n"
+        "        }\n"
+        "        if let ringView = self.storyRingView?.view {\n            writer.center(ringView, CGPoint(x: radius, y: radius))\n")
+
 # ---------------------------------------------------------------- 5. build flags
 with open(path(".bazelrc"), "a") as f:
     f.write("\n# StaticGram CI\n"

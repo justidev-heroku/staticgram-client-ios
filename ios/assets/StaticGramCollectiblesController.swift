@@ -94,7 +94,7 @@ private final class SGCollectiblesController: UITableViewController {
             alert.addAction(UIAlertAction(title: self.tr("Открыть подарок", "Open Gift"), style: .default) { [weak self] _ in
                 guard let self else { return }
                 let controller = self.context.sharedContext.makeGiftViewScreen(context: self.context, gift: gift, shareStory: nil, openChatTheme: nil, dismissed: nil)
-                self.context.sharedContext.presentGlobalController(controller, nil)
+                self.present(controller, animated: true)
             })
         }
         alert.addAction(UIAlertAction(title: self.tr("Скопировать адрес NFT", "Copy NFT Address"), style: .default) { _ in
@@ -110,7 +110,7 @@ private final class SGCollectiblesController: UITableViewController {
         let picker = self.context.sharedContext.makeContactSelectionController(ContactSelectionControllerParams(context: self.context, title: { strings in
             return strings.baseLanguageCode.hasPrefix("ru") ? "Кому" : "Recipient"
         }))
-        self.navigationController?.pushViewController(picker, animated: true)
+        self.present(picker, animated: true)
         let _ = (picker.result |> take(1) |> deliverOnMainQueue).start(next: { [weak self] result in
             guard let self, let (choices, _, _, _, _, _) = result, let first = choices.first,
                   case let .peer(peer, _, _) = first, case let .user(user) = peer, user.botInfo == nil,

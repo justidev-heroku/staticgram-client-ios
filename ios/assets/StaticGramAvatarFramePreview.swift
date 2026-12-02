@@ -34,3 +34,27 @@ public final class SGAvatarFramePreview: UIView {
         }
     }
 }
+
+public final class SGAvatarFrameOverlay: UIView {
+    private let ring = SGAvatarFrameView(frame: .zero)
+
+    public override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.isUserInteractionEnabled = false
+        self.accessibilityElementsHidden = true
+        self.ring.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        self.addSubview(self.ring)
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    public func setSelection(_ selection: SGAvatarFrame, avatarSide: CGFloat) -> CGFloat {
+        let photoScale = min(1.0, 1.12 * sgAvatarU(selection.style) / 50.0)
+        let side = sgAvatarFrameBoxSide(style: selection.style, photoDiameter: avatarSide * photoScale)
+        let size = CGSize(width: side, height: side)
+        self.bounds = CGRect(origin: .zero, size: size)
+        self.ring.frame = self.bounds
+        self.ring.update(look: SGFrameLook(style: selection.style, params: selection.params), pixelSide: max(16, min(1200, Int(ceil(side * UIScreen.main.scale)))))
+        return photoScale
+    }
+}

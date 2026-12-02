@@ -157,3 +157,11 @@ def test_automatic_updates_follow_foreground_and_retry_after_failed_lookup(sourc
     assert "guard active else { return .complete() }" in core
     assert "suspendAwareDelay(600" in core
     assert "return (poll |> then(interval)) |> restart" in core
+
+
+def test_profile_v2_renders_staticgram_frames_with_native_story_ring_priority(source):
+    profile = source / "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift"
+    code = profile.read_text()
+    assert "peer.flatMap { sgAvatarFrame($0.id) }" in code
+    assert "self.storyRingScale = overlay.setSelection(selection, avatarSide: avatarSide)" in code
+    assert "self.sgFrameOverlay = nil\n        let side = ProfileStoryRingMetrics.indicatorSide" in code
