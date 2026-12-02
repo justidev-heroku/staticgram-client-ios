@@ -193,3 +193,29 @@ def test_custodial_gram_uses_the_native_receipt_without_wallet_activation(source
     assert 'guard transactionId.hasPrefix("d:") || WalletConfiguration.with' in chat
     assert "makeWalletTransactionScreen(" in chat
     assert 'transaction.id.hasPrefix("d:") ? [] : [.action(item)]' in receipt
+
+
+def test_money_privacy_uses_native_editor_and_effective_exceptions(source):
+    settings = source / "submodules/SettingsUI/Sources/Privacy and Security"
+    overview = (settings / "PrivacyAndSecurityController.swift").read_text()
+    editor = (settings / "SelectivePrivacySettingsController.swift").read_text()
+    shortcut = source / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/StaticGramMoneyController.swift"
+    assert "arguments.openMoneyPrivacy()" in overview
+    assert "stringForSelectiveSettings(strings: presentationData.strings, settings: settings)" in overview
+    assert 'settingTitle = ru ? "Кто может отправлять мне деньги"' in editor
+    assert "settings: settings) |> deliverOnMainQueue).start(next: { saved in" in editor
+    assert "updated(saved, nil, nil, nil)" in editor
+    assert "updateState { $0.withUpdatedSaving(false) }" in editor
+    assert "sgOpenMoneyPrivacySettings(context: context, push:" in shortcut.read_text()
+
+
+def test_money_privacy_serializes_and_loads_full_server_rules(source):
+    core = source / "submodules/TelegramCore/Sources"
+    money = (core / "StaticGramMoneyPrivacy.swift").read_text()
+    shared = (core / "TelegramEngine/Privacy/UpdatedAccountPrivacySettings.swift").read_text()
+    api = (source / "submodules/TelegramApi/Sources/StaticGramMoneyApi.swift").read_text()
+    assert "sgApiSetMoneyPrivacy(rules: rules)" in money
+    assert "SelectivePrivacySettings(apiRules: rules, peers: peers)" in money
+    assert "inputPrivacyValueAllowUsers" in shared and "inputPrivacyValueDisallowUsers" in shared
+    assert "inputPrivacyValueAllowChatParticipants" in shared and "inputPrivacyValueDisallowChatParticipants" in shared
+    assert "rule.serialize(buffer, true)" in api

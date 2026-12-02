@@ -9,6 +9,7 @@ import PresentationDataUtils
 import AccountContext
 import PromptUI
 import PeerInfoPanes
+import SettingsUI
 
 // StaticGram: Settings > Money (port of Android SGMoneyActivity). Custodial GRAM and Stars on the
 // StaticGram server: balances, send to a user, send GRAM to an address, who may send me money.
@@ -24,6 +25,7 @@ private enum SGMoneyAction: Equatable {
     case walletCards
     case domains
     case collectibles
+    case privacy
     case sendGramToUser
     case sendGramToAddress
     case gramHistory
@@ -33,11 +35,9 @@ private enum SGMoneyAction: Equatable {
 
 private final class SGMoneyArguments {
     let action: (SGMoneyAction) -> Void
-    let setPrivacy: (SGMoneyPrivacy) -> Void
 
-    init(action: @escaping (SGMoneyAction) -> Void, setPrivacy: @escaping (SGMoneyPrivacy) -> Void) {
+    init(action: @escaping (SGMoneyAction) -> Void) {
         self.action = action
-        self.setPrivacy = setPrivacy
     }
 }
 
@@ -51,21 +51,18 @@ private enum SGMoneyEntry: ItemListNodeEntry {
     case header(Int32, SGMoneySection, String)
     case info(Int32, SGMoneySection, String, String)
     case action(Int32, SGMoneySection, SGMoneyAction, String, Bool)
-    case privacy(Int32, SGMoneyPrivacy, String, Bool, Bool)
     case footer(Int32, SGMoneySection, String)
 
     var section: ItemListSectionId {
         switch self {
         case let .header(_, section, _), let .info(_, section, _, _), let .action(_, section, _, _, _), let .footer(_, section, _):
             return section.rawValue
-        case .privacy:
-            return SGMoneySection.privacy.rawValue
         }
     }
 
     var stableId: Int32 {
         switch self {
-        case let .header(id, _, _), let .info(id, _, _, _), let .action(id, _, _, _, _), let .privacy(id, _, _, _, _), let .footer(id, _, _):
+        case let .header(id, _, _), let .info(id, _, _, _), let .action(id, _, _, _, _), let .footer(id, _, _):
             return id
         }
     }
@@ -87,10 +84,6 @@ private enum SGMoneyEntry: ItemListNodeEntry {
                     arguments.action(action)
                 }
             })
-        case let .privacy(_, value, title, checked, enabled):
-            return ItemListCheckboxItem(presentationData: presentationData, systemStyle: .glass, title: title, style: .left, checked: checked, enabled: enabled, zeroSeparatorInsets: false, sectionId: self.section, action: {
-                arguments.setPrivacy(value)
-            })
         case let .footer(_, _, text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         }
@@ -105,9 +98,7 @@ private enum SGMoneyLoad<T: Equatable>: Equatable {
 
 private struct SGMoneyState: Equatable {
     var gram: SGMoneyLoad<SGMoneyBalance> = .loading
-    var privacy: SGMoneyLoad<SGMoneyPrivacy> = .loading
     var sending: Bool = false
-    var savingPrivacy: Bool = false
 }
 
 private func sgT(_ ru: Bool, _ ruText: String, _ enText: String) -> String {
@@ -149,22 +140,8 @@ private func sgMoneyEntries(presentationData: PresentationData, state: SGMoneySt
         entries.append(.action(13, .stars, .starsHistory, sgT(ru, "История операций", "Transactions"), true))
     }
 
-    entries.append(.header(20, .privacy, sgT(ru, "КТО МОЖЕТ ПЕРЕВОДИТЬ МНЕ ДЕНЬГИ", "WHO CAN SEND ME MONEY")))
-    var current: SGMoneyPrivacy?
-    if case let .loaded(value) = state.privacy {
-        current = value
-    }
-    let enabled = current != nil && !state.savingPrivacy
-    entries.append(.privacy(21, .everybody, sgT(ru, "Все", "Everybody"), current == .everybody, enabled))
-    entries.append(.privacy(22, .contacts, sgT(ru, "Мои контакты", "My Contacts"), current == .contacts, enabled))
-    entries.append(.privacy(23, .nobody, sgT(ru, "Никто", "Nobody"), current == .nobody, enabled))
-    let privacyFooter: String
-    if case let .failed(text) = state.privacy {
-        privacyFooter = sgT(ru, "Не удалось загрузить: ", "Failed to load: ") + text
-    } else {
-        privacyFooter = sgT(ru, "Относится и к GRAM, и к звёздам.", "Applies to both GRAM and Stars.")
-    }
-    entries.append(.footer(24, .privacy, privacyFooter))
+    entries.append(.action(20, .privacy, .privacy, sgT(ru, "Кто может отправлять мне деньги", "Who Can Send Me Money"), true))
+
     return entries
 }
 
@@ -204,15 +181,6 @@ public func staticGramMoneyController(context: AccountContext) -> ViewController
         }))
         context.starsContext?.load(force: true)
     }
-    let reloadPrivacy: () -> Void = {
-        privacyDisposable.set((sgMoneyPrivacy(account: context.account)
-        |> deliverOnMainQueue).start(next: { value in
-            updateState { $0.privacy = .loaded(value) }
-        }, error: { error in
-            updateState { $0.privacy = .failed(sgMoneyErrorText(error, russian: isRussian())) }
-        }))
-    }
-
     let showAlert: (String?, String) -> Void = { title, text in
         presentImpl?(textAlertController(context: context, title: title, text: text, actions: [TextAlertAction(type: .defaultAction, title: presentationData().strings.Common_OK, action: {})]))
     }
@@ -300,6 +268,8 @@ public func staticGramMoneyController(context: AccountContext) -> ViewController
     let arguments = SGMoneyArguments(action: { action in
         let ru = isRussian()
         switch action {
+        case .privacy:
+            privacyDisposable.set(sgOpenMoneyPrivacySettings(context: context, push: { pushImpl?($0) }, present: { presentImpl?($0) }))
         case .collectibles:
             presentUIKitImpl?(sgCollectiblesController(context: context))
         case .domains:
@@ -308,7 +278,6 @@ public func staticGramMoneyController(context: AccountContext) -> ViewController
             sgOpenWalletCards(context: context, peerId: context.account.peerId)
         case .refresh:
             reloadBalance()
-            reloadPrivacy()
         case .sendGramToUser:
             pickUser { peer in
                 askAmountAndSend(.gram, peer.debugDisplayTitle, { amount, comment in
@@ -342,27 +311,6 @@ public func staticGramMoneyController(context: AccountContext) -> ViewController
                 pushImpl?(context.sharedContext.makeStarsTransactionsScreen(context: context, starsContext: starsContext))
             }
         }
-    }, setPrivacy: { value in
-        guard case let .loaded(current) = stateValue.with({ $0.privacy }), current != value else {
-            return
-        }
-        updateState {
-            $0.savingPrivacy = true
-            $0.privacy = .loaded(value)
-        }
-        privacyDisposable.set((sgMoneySetPrivacy(account: context.account, value: value)
-        |> deliverOnMainQueue).start(next: { saved in
-            updateState {
-                $0.savingPrivacy = false
-                $0.privacy = .loaded(saved)
-            }
-        }, error: { error in
-            updateState {
-                $0.savingPrivacy = false
-                $0.privacy = .loaded(current)
-            }
-            showAlert(nil, sgMoneyErrorText(error, russian: isRussian()))
-        }))
     })
 
     let starsBalance: Signal<StarsAmount?, NoError>
@@ -402,6 +350,5 @@ public func staticGramMoneyController(context: AccountContext) -> ViewController
         controller?.present(presented, in: .window(.root))
     }
     reloadBalance()
-    reloadPrivacy()
     return controller
 }

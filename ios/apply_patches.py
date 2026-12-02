@@ -1875,6 +1875,17 @@ replace("submodules/TelegramUI/Components/Wallet/WalletTransactionScreen/Sources
         "            var items: [ContextMenuItem] = transaction.id.hasPrefix(\"d:\") ? [] : [.action(item)]\n"
         "            if transaction.currency == .ton && transaction.collectible == nil {\n")
 
+# ---------------------------------------------------------------- Money privacy and exceptions
+from money_privacy_patches import apply_money_privacy_patches
+
+apply_money_privacy_patches(
+    read, write, replace,
+    lambda filename, destination: shutil.copyfile(os.path.join(PATCHES, "assets", filename), path(destination)),
+)
+
+shutil.copyfile(os.path.join(PATCHES, "ci", "StaticGramMoneyPrivacyTests.swift"),
+                path("submodules/TelegramCore/Tests/StaticGramMoneyPrivacyTests.swift"))
+
 # ---------------------------------------------------------------- 5. build flags
 with open(path(".bazelrc"), "a") as f:
     f.write("\n# StaticGram CI\n"

@@ -28,12 +28,6 @@ public struct SGMoneySendResult: Equatable {
     public let replayed: Bool
 }
 
-public enum SGMoneyPrivacy: Equatable {
-    case everybody
-    case contacts
-    case nobody
-}
-
 public enum SGMoneyError: Equatable {
     case server(String)
     case userNotFound
@@ -147,38 +141,6 @@ public func sgMoneySendStars(account: Account, peerId: PeerId, amount: Int64, co
         |> map { result -> SGMoneySendResult in
             return SGMoneySendResult(balance: result.balance, fee: 0, replayed: result.replayed)
         }
-    }
-}
-
-public func sgMoneyPrivacy(account: Account) -> Signal<SGMoneyPrivacy, SGMoneyError> {
-    return account.network.request(sgApiGetMoneyPrivacy())
-    |> mapError(sgMoneyError)
-    |> map(sgMoneyPrivacyFromApi)
-}
-
-public func sgMoneySetPrivacy(account: Account, value: SGMoneyPrivacy) -> Signal<SGMoneyPrivacy, SGMoneyError> {
-    let apiValue: SGApiMoneyPrivacy
-    switch value {
-    case .everybody:
-        apiValue = .everybody
-    case .contacts:
-        apiValue = .contacts
-    case .nobody:
-        apiValue = .nobody
-    }
-    return account.network.request(sgApiSetMoneyPrivacy(apiValue))
-    |> mapError(sgMoneyError)
-    |> map(sgMoneyPrivacyFromApi)
-}
-
-private func sgMoneyPrivacyFromApi(_ value: SGApiMoneyPrivacy) -> SGMoneyPrivacy {
-    switch value {
-    case .everybody:
-        return .everybody
-    case .contacts:
-        return .contacts
-    case .nobody:
-        return .nobody
     }
 }
 

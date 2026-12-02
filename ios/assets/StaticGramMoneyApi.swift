@@ -47,12 +47,6 @@ public struct SGApiStarsResult {
     public let replayed: Bool
 }
 
-public enum SGApiMoneyPrivacy {
-    case everybody
-    case contacts
-    case nobody
-}
-
 private func sgParseGramResult(_ buffer: Buffer) -> SGApiGramResult? {
     let reader = BufferReader(buffer)
     guard let signature = reader.readInt32(), signature == sgSig(0xff0a2275), let wallet = reader.readInt64(), let fee = reader.readInt64(), let replayed = sgReadBool(reader) else {
@@ -114,77 +108,24 @@ public func sgApiSendStars(user: Api.InputUser, amount: Int64, comment: String, 
     })
 }
 
-// account.privacyRules — only the rules vector is read (chats/users after it are not needed),
-// collapsed to the three choices the Android screen offers.
-private func sgParseMoneyPrivacy(_ buffer: Buffer) -> SGApiMoneyPrivacy? {
-    let reader = BufferReader(buffer)
-    guard let signature = reader.readInt32(), signature == sgSig(0x50a04e45) else {
-        return nil
-    }
-    guard let vector = reader.readInt32(), vector == sgVectorSignature, let count = reader.readInt32(), count >= 0, count <= 1000 else {
-        return nil
-    }
-    var allowAll = false
-    var allowContacts = false
-    for _ in 0 ..< Int(count) {
-        guard let rule = reader.readInt32() else {
-            return nil
-        }
-        switch UInt32(bitPattern: rule) {
-        case 0x65427b82:
-            allowAll = true
-        case 0xfffe1bac:
-            allowContacts = true
-        case 0xf888fa1a, 0x8b73e763, 0xf7e8d89b, 0xece9814b, 0x21461b5d, 0xf6a5f82f:
-            break
-        case 0xb8905fb2, 0xe4621141, 0x6b134e8e, 0x41c87565:
-            guard let inner = reader.readInt32(), inner == sgVectorSignature, let n = reader.readInt32(), n >= 0, n <= 100000 else {
-                return nil
-            }
-            for _ in 0 ..< Int(n) {
-                guard reader.readInt64() != nil else {
-                    return nil
-                }
-            }
-        default:
-            return nil
-        }
-    }
-    if allowAll {
-        return .everybody
-    } else if allowContacts {
-        return .contacts
-    } else {
-        return .nobody
-    }
-}
-
-public func sgApiGetMoneyPrivacy() -> (FunctionDescription, Buffer, DeserializeFunctionResponse<SGApiMoneyPrivacy>) {
+public func sgApiGetMoneyPrivacy() -> (FunctionDescription, Buffer, DeserializeFunctionResponse<Api.account.PrivacyRules>) {
     let buffer = Buffer()
     buffer.appendInt32(sgSig(0x7d6e382c))
-    return (FunctionDescription(name: "sgcard.getMoneyPrivacy", parameters: []), buffer, DeserializeFunctionResponse { (buffer: Buffer) -> SGApiMoneyPrivacy? in
-        return sgParseMoneyPrivacy(buffer)
+    return (FunctionDescription(name: "sgcard.getMoneyPrivacy", parameters: []), buffer, DeserializeFunctionResponse {
+        Api.parse($0) as? Api.account.PrivacyRules
     })
 }
 
-public func sgApiSetMoneyPrivacy(_ value: SGApiMoneyPrivacy) -> (FunctionDescription, Buffer, DeserializeFunctionResponse<SGApiMoneyPrivacy>) {
+public func sgApiSetMoneyPrivacy(rules: [Api.InputPrivacyRule]) -> (FunctionDescription, Buffer, DeserializeFunctionResponse<Api.account.PrivacyRules>) {
     let buffer = Buffer()
     buffer.appendInt32(sgSig(0xf59b65ff))
     buffer.appendInt32(sgVectorSignature)
-    switch value {
-    case .everybody:
-        buffer.appendInt32(1)
-        buffer.appendInt32(sgSig(0x184b35ce))
-    case .contacts:
-        buffer.appendInt32(2)
-        buffer.appendInt32(sgSig(0x0d09e07b))
-        buffer.appendInt32(sgSig(0xd66b66c9))
-    case .nobody:
-        buffer.appendInt32(1)
-        buffer.appendInt32(sgSig(0xd66b66c9))
+    buffer.appendInt32(Int32(rules.count))
+    for rule in rules {
+        rule.serialize(buffer, true)
     }
-    return (FunctionDescription(name: "sgcard.setMoneyPrivacy", parameters: []), buffer, DeserializeFunctionResponse { (buffer: Buffer) -> SGApiMoneyPrivacy? in
-        return sgParseMoneyPrivacy(buffer)
+    return (FunctionDescription(name: "sgcard.setMoneyPrivacy", parameters: []), buffer, DeserializeFunctionResponse {
+        Api.parse($0) as? Api.account.PrivacyRules
     })
 }
 
