@@ -946,7 +946,7 @@ sg_badge_insert("submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode
 # contacts, members, chat avatars) and only while no story ring is shown (the ring wins); the photo shrinks by
 # the story ring's room. No frame for override images (Saved Messages, deleted account, replies).
 AVN = "submodules/AvatarNode/Sources/AvatarNode.swift"
-for sg_frames_file in ("StaticGramAvatarFrames.swift", "StaticGramAvatarFramesNode.swift"):
+for sg_frames_file in ("StaticGramAvatarFrames.swift", "StaticGramAvatarFramesNode.swift", "StaticGramAvatarFramePreview.swift"):
     shutil.copyfile(os.path.join(PATCHES, "assets", sg_frames_file),
                     path("submodules/AvatarNode/Sources/" + sg_frames_file))
     print(f"[patch] AvatarNode/Sources/{sg_frames_file} added")
@@ -1215,6 +1215,8 @@ PEERINFO = "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/"
 shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramSettingsController.swift"),
                 path(PEERINFO + "StaticGramSettingsController.swift"))
 print("[patch] PeerInfoScreen/Sources/StaticGramSettingsController.swift added")
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramFrameController.swift"), path(PEERINFO + "StaticGramFrameController.swift"))
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramBannerController.swift"), path(PEERINFO + "StaticGramBannerController.swift"))
 replace(PEERINFO + "PeerInfoScreen.swift",
         "    case stars\n    case ton\n    case wallet\n}\n",
         "    case stars\n    case ton\n    case wallet\n    case staticGram // StaticGram, see 4w\n    case staticGramMoney // StaticGram, see 4za\n}\n")
@@ -1341,6 +1343,371 @@ replace("submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD",
         "        \"//submodules/AccountContext\",\n",
         "        \"//submodules/AccountContext\",\n        \"//submodules/PromptUI\", # StaticGram, see 4za\n")
 print("[patch] Money: TelegramApi/StaticGramMoneyApi.swift, TelegramCore/StaticGramMoney.swift, PeerInfoScreen/StaticGramMoneyController.swift added")
+
+# ---------------------------------------------------------------- Member tag editing and foreground updates
+MEMBERS = "submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/Panes/"
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramTagColorPicker.swift"), path(MEMBERS + "StaticGramTagColorPicker.swift"))
+replace(MEMBERS + "PeerInfoMembersPane.swift",
+        "                var options: [ItemListPeerItemRevealOption] = []\n",
+        "                if case let .channel(channel) = enclosingPeer, let color = sgMemberTagColor(account: context.account, channel: channel, userId: member.id) {\n"
+        "                    labelColor = UIColor(rgb: color)\n"
+        "                }\n"
+        "                var options: [ItemListPeerItemRevealOption] = []\n"
+        "                if actions.contains(.editRank), case let .channel(channel) = enclosingPeer, case .group = channel.info {\n"
+        "                    let ru = presentationData.strings.baseLanguageCode.hasPrefix(\"ru\")\n"
+        "                    options.append(ItemListPeerItemRevealOption(type: .neutral, title: ru ? \"Цвет тега\" : \"Tag Color\", action: {\n"
+        "                        sgPresentMemberTagColorPicker(context: context, channel: channel, member: member)\n"
+        "                    }))\n"
+        "                }\n")
+replace(PEERINFO + "PeerInfoScreenOpenMember.swift",
+        "        if actions.contains(.editRank) {\n",
+        "        if actions.contains(.editRank), case let .channel(channel) = enclosingPeer, case .group = channel.info {\n"
+        "            let ru = self.presentationData.strings.baseLanguageCode.hasPrefix(\"ru\")\n"
+        "            items.append(.action(ContextMenuActionItem(text: ru ? \"Цвет тега\" : \"Tag Color\", icon: { theme in generateTintedImage(image: UIImage(bundleImageName: \"Chat/Context Menu/Tag\"), color: theme.contextMenu.primaryColor) }, action: { [weak self] c, _ in\n"
+        "                c?.dismiss {\n"
+        "                    guard let self else { return }\n"
+        "                    sgPresentMemberTagColorPicker(context: self.context, channel: channel, member: member)\n"
+        "                }\n"
+        "            })))\n"
+        "        }\n"
+        "        if actions.contains(.editRank) {\n")
+members_pane = MEMBERS + "PeerInfoMembersPane.swift"
+replace(members_pane, "case member(theme: PresentationTheme, index: Int, member: PeerInfoMember)",
+        "case member(theme: PresentationTheme, index: Int, member: PeerInfoMember, tagColor: UInt32?)")
+for old, new in (
+    (".member(_, _, member)", ".member(_, _, member, _)"),
+    (".member(lhsTheme, lhsIndex, lhsMember)", ".member(lhsTheme, lhsIndex, lhsMember, lhsColor)"),
+    (".member(rhsTheme, rhsIndex, rhsMember)", ".member(rhsTheme, rhsIndex, rhsMember, rhsColor)"),
+    ("lhsMember == rhsMember", "lhsMember == rhsMember, lhsColor == rhsColor"),
+    (".member(_, lhsIndex, _)", ".member(_, lhsIndex, _, _)"),
+    (".member(_, rhsIndex, _)", ".member(_, rhsIndex, _, _)"),
+):
+    replace(members_pane, old, new, count=2 if old == ".member(_, _, member)" else 1)
+replace(members_pane,
+        "            case let .member(_, _, member, _):\n                var labelColor",
+        "            case let .member(_, _, member, tagColor):\n                var labelColor")
+replace(members_pane,
+        "                if case let .channel(channel) = enclosingPeer, let color = sgMemberTagColor(account: context.account, channel: channel, userId: member.id) {\n",
+        "                if let color = tagColor {\n")
+replace(members_pane,
+        "        self.disposable = (combineLatest(queue: .mainQueue(),\n",
+        "        let tagUpdates = Signal<Void, NoError> { subscriber in\n"
+        "            let center = NotificationCenter.default\n"
+        "            let observers = [sgMemberTagColorsDidUpdateNotification, sgSettingsDidChangeNotification].map { name in\n"
+        "                center.addObserver(forName: name, object: nil, queue: .main) { _ in subscriber.putNext(()) }\n"
+        "            }\n"
+        "            subscriber.putNext(())\n"
+        "            return ActionDisposable { observers.forEach { center.removeObserver($0) } }\n"
+        "        }\n"
+        "        self.disposable = (combineLatest(queue: .mainQueue(),\n")
+replace(members_pane,
+        "            context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))\n",
+        "            context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId)),\n"
+        "            tagUpdates\n")
+replace(members_pane,
+        "startStrict(next: { [weak self] state, presentationData, enclosingPeer in",
+        "startStrict(next: { [weak self] state, presentationData, enclosingPeer, _ in")
+replace(members_pane,
+        "            entries.append(.member(theme: presentationData.theme, index: entries.count, member: member))\n",
+        "            let tagColor: UInt32?\n"
+        "            if case let .channel(channel) = enclosingPeer, member.rank != nil {\n"
+        "                tagColor = sgMemberTagColor(account: self.context.account, channel: channel, userId: member.id)\n"
+        "            } else {\n"
+        "                tagColor = nil\n"
+        "            }\n"
+        "            entries.append(.member(theme: presentationData.theme, index: entries.count, member: member, tagColor: tagColor))\n")
+application_context = "submodules/TelegramUI/Sources/ApplicationContext.swift"
+replace(application_context,
+        "        self.appUpdateInfoDisposable.set((context.account.stateManager.appUpdateInfo\n",
+        "        self.appUpdateInfoDisposable.set((sgPeriodicAppUpdates(account: context.account, foreground: context.sharedContext.applicationBindings.applicationInForeground)\n")
+replace(application_context,
+        "        self.permissionsDisposable.dispose()\n",
+        "        self.appUpdateInfoDisposable.dispose()\n"
+        "        self.permissionsDisposable.dispose()\n")
+
+# ---------------------------------------------------------------- Profile badge rendering and editor
+PANE_ROOT = "submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/"
+PROFILE_ROOT = "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/"
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramBadgeController.swift"),
+                path(MEMBERS + "StaticGramBadgeController.swift"))
+replace(PANE_ROOT + "BUILD",
+        '        "//submodules/ComponentFlow",\n',
+        '        "//submodules/ComponentFlow",\n'
+        '        "//submodules/TelegramUI/Components/EmojiStatusComponent",\n'
+        '        "//submodules/TelegramUI/Components/EmojiStatusSelectionComponent",\n'
+        '        "//submodules/TelegramUI/Components/EntityKeyboard",\n')
+v1_header = PEERINFO + "PeerInfoHeaderNode.swift"
+replace(v1_header, "import TelegramCore\n", "import TelegramCore\nimport PeerInfoPanes\n")
+replace(v1_header,
+        "        var credibilityIcon: CredibilityIcon = .none\n",
+        "        var sgBadgePeerId: EnginePeer.Id?\n"
+        "        var credibilityIcon: CredibilityIcon = .none\n")
+replace(v1_header,
+        "                credibilityIcon = .emojiStatus(PeerEmojiStatus(content: .emoji(fileId: sgBadgeId), expirationDate: nil))\n",
+        "                sgBadgePeerId = peer.id\n"
+        "                credibilityIcon = .emojiStatus(PeerEmojiStatus(content: .emoji(fileId: sgBadgeId), expirationDate: nil))\n")
+replace(v1_header,
+        "                        if case .premium = strongSelf.currentCredibilityIcon {\n",
+        "                        if let peerId = sgBadgePeerId {\n"
+        "                            sgOpenBadge(context: strongSelf.context, peerId: peerId)\n"
+        "                        } else if case .premium = strongSelf.currentCredibilityIcon {\n", count=2)
+
+v2_header = PROFILE_ROOT + "ProfileHeaderView.swift"
+replace(v2_header, "import PeerInfoPaneNode\n", "import PeerInfoPaneNode\nimport PeerInfoPanes\n")
+replace(v2_header,
+        "    private let verificationMark = ComponentView<Empty>()\n",
+        "    private let verificationMark = ComponentView<Empty>()\n"
+        "    private let sgBadge = ComponentView<Empty>()\n")
+replace(v2_header,
+        "[self.verificationMark.view, self.statusMark.view, self.badge.view]",
+        "[self.verificationMark.view, self.statusMark.view, self.badge.view, self.sgBadge.view]", count=2)
+replace(v2_header,
+        "static func markRooms(_ snapshot: ProfileSnapshot) ->",
+        "static func markRooms(_ snapshot: ProfileSnapshot, showsSGBadge: Bool = false) ->")
+replace(v2_header,
+        "        return (left, right)\n",
+        "        if showsSGBadge {\n"
+        "            right += (right > 0.0 ? 4.0 : ProfileHeaderView.badgeGap) + ProfileHeaderView.emojiStatusBadgeSize\n"
+        "        }\n"
+        "        return (left, right)\n")
+replace(v2_header,
+        "static func nameLines(snapshot: ProfileSnapshot, maxWidth: CGFloat) ->",
+        "static func nameLines(snapshot: ProfileSnapshot, maxWidth: CGFloat, showsSGBadge: Bool) ->")
+replace(v2_header,
+        "        let rooms = ProfileHeaderView.markRooms(snapshot)\n        let badgeRoom",
+        "        let rooms = ProfileHeaderView.markRooms(snapshot, showsSGBadge: showsSGBadge)\n        let badgeRoom")
+replace(v2_header,
+        "        let rooms = ProfileHeaderView.markRooms(snapshot)\n",
+        "        let sgFileId = peer.flatMap { sgBadgeFileId($0.id) }\n"
+        "        let rooms = ProfileHeaderView.markRooms(snapshot, showsSGBadge: sgFileId != nil)\n")
+replace(v2_header,
+        "                transition.setFrame(view: badgeView, frame: badgeFrame)\n",
+        "                transition.setFrame(view: badgeView, frame: badgeFrame)\n"
+        "                credibilityMinX = badgeFrame.maxX + 4.0\n")
+with open(os.path.join(PATCHES, "assets/profile_v2_badge.fragment")) as source:
+    badge_header_fragment = source.read()
+replace(v2_header,
+        "        // Status, shifted right of the band centre",
+        badge_header_fragment + "        // Status, shifted right of the band centre")
+replace(PROFILE_ROOT + "PageCore/ProfilePageCore+Layout.swift",
+        "ProfileHeaderView.nameLines(snapshot: snapshot, maxWidth: profileHeaderLayout(input).nameMaxWidth)",
+        "ProfileHeaderView.nameLines(snapshot: snapshot, maxWidth: profileHeaderLayout(input).nameMaxWidth, showsSGBadge: page.headerPeer.flatMap { sgBadgeFileId($0.id) } != nil)")
+replace(PROFILE_ROOT + "ProfileScreen.swift",
+        "        actionEnvironment.controller = self\n",
+        "        actionEnvironment.controller = self\n"
+        "        NotificationCenter.default.addObserver(self, selector: #selector(self.sgAppearanceChanged), name: sgBadgesDidUpdateNotification, object: nil)\n"
+        "        NotificationCenter.default.addObserver(self, selector: #selector(self.sgAppearanceChanged), name: sgSettingsDidChangeNotification, object: nil)\n")
+replace(PROFILE_ROOT + "ProfileScreen.swift",
+        "    func relayoutPage() {\n",
+        "    @objc private func sgAppearanceChanged() {\n"
+        "        self.relayoutPage()\n"
+        "    }\n\n"
+        "    func relayoutPage() {\n")
+
+# ---------------------------------------------------------------- Profile gift tile sizes
+VISUAL_PANE = "submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/"
+for name, destination in (
+    ("StaticGramGiftTilesApi.swift", "submodules/TelegramApi/Sources/"),
+    ("StaticGramGiftTiles.swift", "submodules/TelegramCore/Sources/"),
+    ("StaticGramGiftTileEditor.swift", VISUAL_PANE),
+):
+    shutil.copyfile(os.path.join(PATCHES, "assets", name), path(destination + name))
+
+gifts_list = VISUAL_PANE + "GiftsListView.swift"
+replace(gifts_list, "import DustEffect\n", "import DustEffect\nimport PresentationDataUtils\n")
+replace(gifts_list,
+        "    private var dataDisposable: Disposable?\n",
+        "    private var dataDisposable: Disposable?\n"
+        "    private let sgTileDisposable = MetaDisposable()\n"
+        "    private var sgTileSizes: [StarGiftReference: SGGiftTileSize] = [:]\n"
+        "    private var sgSavingTile = false\n"
+        "    private(set) var sgTileSizesReady = false\n")
+replace(gifts_list,
+        "        self.dataDisposable = combineLatest(\n",
+        "        if !canSelect {\n"
+        "            self.sgTileDisposable.set((sgGetGiftTileSizes(account: context.account, peerId: peerId)\n"
+        "            |> deliverOnMainQueue).start(next: { [weak self] sizes in\n"
+        "                guard let self else { return }\n"
+        "                self.sgTileSizes = sizes\n"
+        "                self.sgTileSizesReady = true\n"
+        "                let _ = self.updateScrolling(transition: .immediate)\n"
+        "                self.onContentUpdated()\n"
+        "            }))\n"
+        "        }\n"
+        "        self.dataDisposable = combineLatest(\n")
+replace(gifts_list, "        self.dataDisposable?.dispose()\n", "        self.dataDisposable?.dispose()\n        self.sgTileDisposable.dispose()\n")
+with open(os.path.join(PATCHES, "assets/profile_gift_tile_methods.fragment")) as source:
+    gift_tile_methods = source.read()
+replace(gifts_list, "    func item(at point: CGPoint)", gift_tile_methods + "    func item(at point: CGPoint)")
+replace(gifts_list,
+        "        let itemsInRow = max(1, min(starsProducts.count, defaultItemsInRow))\n",
+        "        let usesSizedTiles = !self.isReordering && starsProducts.contains { product in\n"
+        "            guard let reference = product.reference else { return false }\n"
+        "            return (self.sgTileSizes[reference] ?? .regular) != .regular\n"
+        "        }\n"
+        "        let itemsInRow = usesSizedTiles ? defaultItemsInRow : max(1, min(starsProducts.count, defaultItemsInRow))\n")
+replace(gifts_list,
+        "        var itemFrame = CGRect(origin: CGPoint(x: itemsSideInset, y: topInset), size: starsOptionSize)\n",
+        "        var occupied: [Int: Int] = [:]\n"
+        "        var row = 0\n"
+        "        var column = 0\n"
+        "        var bottom = topInset - optionSpacing\n")
+replace(gifts_list,
+        "        for product in starsProducts {\n            var isVisible = false\n",
+        "        for product in starsProducts {\n"
+        "            let tile: SGGiftTileSize = usesSizedTiles ? product.reference.flatMap { self.sgTileSizes[$0] } ?? .regular : .regular\n"
+        "            let width = min(itemsInRow, Int(tile.width))\n"
+        "            let height = Int(tile.height)\n"
+        "            let tileMask = (1 << width) - 1\n"
+        "            while true {\n"
+        "                if column + width > itemsInRow {\n"
+        "                    occupied.removeValue(forKey: row)\n"
+        "                    row += 1\n"
+        "                    column = 0\n"
+        "                }\n"
+        "                let mask = tileMask << column\n"
+        "                if (row ..< row + height).allSatisfy({ (occupied[$0, default: 0] & mask) == 0 }) {\n"
+        "                    for coveredRow in row ..< row + height {\n"
+        "                        occupied[coveredRow, default: 0] |= mask\n"
+        "                    }\n"
+        "                    break\n"
+        "                }\n"
+        "                column += 1\n"
+        "            }\n"
+        "            let itemSize = CGSize(width: CGFloat(width) * (starsOptionSize.width + optionSpacing) - optionSpacing, height: CGFloat(height) * (starsOptionSize.height + optionSpacing) - optionSpacing)\n"
+        "            let itemFrame = CGRect(x: itemsSideInset + CGFloat(column) * (starsOptionSize.width + optionSpacing), y: topInset + CGFloat(row) * (starsOptionSize.height + optionSpacing), width: itemSize.width, height: itemSize.height)\n"
+        "            bottom = max(bottom, itemFrame.maxY)\n"
+        "            column += width\n"
+        "            var isVisible = false\n")
+replace(gifts_list, "                    containerSize: starsOptionSize\n", "                    containerSize: itemSize\n")
+replace(gifts_list,
+        "            itemFrame.origin.x += itemFrame.width + optionSpacing\n"
+        "            if itemFrame.maxX > params.size.width {\n"
+        "                itemFrame.origin.x = itemsSideInset\n"
+        "                itemFrame.origin.y += starsOptionSize.height + optionSpacing\n"
+        "            }\n", "")
+replace(gifts_list,
+        "        var contentHeight = ceil(CGFloat(starsProducts.count) / CGFloat(defaultItemsInRow)) * (starsOptionSize.height + optionSpacing) - optionSpacing + topInset + 16.0\n",
+        "        var contentHeight = bottom + 16.0\n")
+replace(VISUAL_PANE + "PeerInfoGiftsPaneNode.swift",
+        "        var items: [ContextMenuItem] = []\n"
+        "        if canManage {\n"
+        "            items.append(.action(ContextMenuActionItem(text: strings.PeerInfo_Gifts_Context_AddToCollection,",
+        "        var items: [ContextMenuItem] = []\n"
+        "        if canManage, case .all = self.currentCollection, let reference = gift.reference, self.giftsListView.sgTileSizesReady {\n"
+        "            let ru = strings.baseLanguageCode.hasPrefix(\"ru\")\n"
+        "            items.append(.action(ContextMenuActionItem(text: ru ? \"Размер подарка\" : \"Gift Size\", icon: { theme in\n"
+        "                UIImage(systemName: \"arrow.up.left.and.arrow.down.right\")?.withTintColor(theme.contextMenu.primaryColor, renderingMode: .alwaysOriginal)\n"
+        "            }, action: { [weak self, weak view] _, dismiss in\n"
+        "                let preview = view?.snapshotView(afterScreenUpdates: false) ?? UIView()\n"
+        "                dismiss(.default)\n"
+        "                Queue.mainQueue().after(0.35) { [weak self] in\n"
+        "                    self?.giftsListView.sgEditTile(reference: reference, preview: preview)\n"
+        "                }\n"
+        "            })))\n"
+        "        }\n"
+        "        if canManage {\n"
+        "            items.append(.action(ContextMenuActionItem(text: strings.PeerInfo_Gifts_Context_AddToCollection,")
+
+# ---------------------------------------------------------------- Profile v2 banner
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramProfileBannerView.swift"),
+                path(PROFILE_ROOT + "StaticGramProfileBannerView.swift"))
+replace(v2_header, "    private let sgBadge = ComponentView<Empty>()\n",
+        "    private let sgBadge = ComponentView<Empty>()\n"
+        "    private var sgBannerView: SGProfileBannerView?\n")
+replace(v2_header, "    func updateAvatarUpload(image:",
+        "    func sgUpdateBanner(_ banner: SGProfileBanner?, height: CGFloat, width: CGFloat, tint: UIColor) {\n"
+        "        guard let banner else {\n"
+        "            self.sgBannerView?.setBanner(nil)\n"
+        "            self.sgBannerView?.removeFromSuperview()\n"
+        "            self.sgBannerView = nil\n"
+        "            return\n"
+        "        }\n"
+        "        let view = self.sgBannerView ?? SGProfileBannerView(frame: .zero)\n"
+        "        if view.superview == nil {\n"
+        "            self.insertSubview(view, at: 0)\n"
+        "            self.sgBannerView = view\n"
+        "        }\n"
+        "        let size = CGSize(width: width, height: height)\n"
+        "        view.frame = CGRect(origin: .zero, size: size)\n"
+        "        view.setTint(tint)\n"
+        "        view.setBanner(banner)\n"
+        "        view.update(size: size, trackHeight: true)\n"
+        "    }\n\n"
+        "    func updateAvatarUpload(image:")
+v2_layout = PROFILE_ROOT + "PageCore/ProfilePageCore+Layout.swift"
+replace(v2_layout,
+        "        var pills = ProfileHeaderView.Pills()\n",
+        "        let sgBanner = self.isPhotoExpanded || self.isOverPhoto ? nil : page.headerPeer.flatMap { sgProfileBanner($0.id) }\n"
+        "        if sgBanner != nil {\n"
+        "            colors.name = .white\n"
+        "            colors.status = UIColor(white: 1.0, alpha: 0.88)\n"
+        "            colors.premiumBadge = .white\n"
+        "            colors.pillText = .white\n"
+        "        }\n"
+        "        var pills = ProfileHeaderView.Pills()\n")
+replace(v2_layout, "        self.applyAvatarUpload()\n",
+        "        self.headerView.sgUpdateBanner(sgBanner, height: layout.contentBottom, width: availableSize.width, tint: theme.list.blocksBackgroundColor)\n"
+        "        self.applyAvatarUpload()\n")
+
+# ---------------------------------------------------------------- Wallet card RPCs
+for name, destination in (
+    ("StaticGramCardsApi.swift", "submodules/TelegramApi/Sources/"),
+    ("StaticGramCards.swift", "submodules/TelegramCore/Sources/"),
+):
+    shutil.copyfile(os.path.join(PATCHES, "assets", name), path(destination + name))
+
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramCardsController.swift"),
+                path(MEMBERS + "StaticGramCardsController.swift"))
+v2_profile = PROFILE_ROOT + "ProfileScreen.swift"
+replace(v2_profile, "    private var dataDisposable: Disposable?\n",
+        "    private var dataDisposable: Disposable?\n"
+        "    private var sgCardDisposable: Disposable?\n"
+        "    private(set) var sgCards: SGWalletCards?\n")
+replace(v2_profile, "        actionEnvironment.controller = self\n",
+        "        actionEnvironment.controller = self\n"
+        "        if peerId.namespace == Namespaces.Peer.CloudUser {\n"
+        "            self.sgCardDisposable = (sgGetWalletCards(account: context.account, peerId: peerId)\n"
+        "            |> deliverOnMainQueue).start(next: { [weak self] cards in\n"
+        "                self?.sgCards = cards\n"
+        "                self?.relayoutPage()\n"
+        "            })\n"
+        "        }\n")
+replace(v2_profile, "    deinit {\n", "    deinit {\n        self.sgCardDisposable?.dispose()\n")
+replace(v2_header, "    static func balanceContent(title:",
+        "    static func sgCardsContent(_ cards: SGWalletCards, color: UIColor) -> ProfileHeaderPillView.Content {\n"
+        "        let amounts = cards.cards.sorted(by: { $0.kind.rawValue < $1.kind.rawValue }).map { card in\n"
+        "            return card.kind == .gram ? \"\\(sgFormatGram(card.balance)) GRAM\" : \"\\(card.balance) ★\"\n"
+        "        }\n"
+        "        let title = NSAttributedString(string: amounts.joined(separator: \"  ·  \"), attributes: [.font: Font.semibold(12), .foregroundColor: color])\n"
+        "        return ProfileHeaderPillView.Content(items: [.text(title)], spacing: 4)\n"
+        "    }\n\n"
+        "    static func balanceContent(title:")
+replace(v2_layout, "        if profileShowsWalletBalance(balanceNano:",
+        "        let sgCards = snapshot.isMediaOnly ? nil : self.controller?.sgCards.flatMap { $0.cards.isEmpty ? nil : $0 }\n"
+        "        if let sgCards {\n"
+        "            input.balancePillSize = ProfileHeaderPillView.measure(ProfileHeaderView.sgCardsContent(sgCards, color: .white), style: ProfileHeaderPillView.balanceStyle)\n"
+        "        } else if profileShowsWalletBalance(balanceNano:")
+replace(v2_layout,
+        "        let balance = balanceAmount.map { amount in\n",
+        "        let balance: (content: ProfileHeaderPillView.Content, accessibilityLabel: String)?\n"
+        "        if let sgCards {\n"
+        "            let title = strings.baseLanguageCode.hasPrefix(\"ru\") ? \"Карточки балансов\" : \"Balance Cards\"\n"
+        "            balance = (ProfileHeaderView.sgCardsContent(sgCards, color: colors.pillText), title)\n"
+        "        } else {\n"
+        "            balance = balanceAmount.map { amount in\n")
+replace(v2_layout,
+        "        self.restColors = (colors.name, colors.status,",
+        "        }\n\n        self.restColors = (colors.name, colors.status,")
+v2_music = PROFILE_ROOT + "PageCore/ProfilePageCore+Music.swift"
+replace(v2_music, "import ProfileMusicAnalysis\n", "import ProfileMusicAnalysis\nimport PeerInfoPanes\n")
+replace(v2_music,
+        "                self.controller?.pageCoreRoute(.openWallet, source: .row(\"balance\", view))\n",
+        "                if let controller = self.controller, let context = self.context, let cards = controller.sgCards, !cards.cards.isEmpty {\n"
+        "                    sgOpenWalletCards(context: context, peerId: controller.peerId)\n"
+        "                } else {\n"
+        "                    self.controller?.pageCoreRoute(.openWallet, source: .row(\"balance\", view))\n"
+        "                }\n")
 
 # ---------------------------------------------------------------- 5. build flags
 with open(path(".bazelrc"), "a") as f:

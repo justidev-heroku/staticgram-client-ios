@@ -1,0 +1,48 @@
+    func sgEditTile(reference: StarGiftReference, preview: UIView) {
+        guard !self.canSelect, !self.sgSavingTile, let controller = self.parentController else { return }
+        let presentation = self.context.sharedContext.currentPresentationData.with { $0 }
+        let ru = presentation.strings.baseLanguageCode.hasPrefix("ru")
+        let editor = SGGiftTileEditor(preview: preview, size: self.sgTileSizes[reference] ?? .regular, ru: ru, apply: { [weak self] size in
+            self?.sgSaveTile(reference: reference, size: size)
+        })
+        controller.present(editor, animated: true)
+    }
+
+    private func sgSaveTile(reference: StarGiftReference, size: SGGiftTileSize) {
+        guard !self.sgSavingTile else { return }
+        let previous = self.sgTileSizes
+        if previous[reference] ?? .regular == size { return }
+        var updated = previous
+        updated[reference] = size == .regular ? nil : size
+        guard updated.count <= 100 else {
+            self.sgShowTileError(limit: true)
+            return
+        }
+        self.sgTileSizes = updated
+        self.sgSavingTile = true
+        let _ = self.updateScrolling(transition: .easeInOut(duration: 0.25))
+        self.onContentUpdated()
+        let finish: (Bool) -> Void = { [weak self] success in
+            guard let self else { return }
+            self.sgSavingTile = false
+            if !success {
+                self.sgTileSizes = previous
+                let _ = self.updateScrolling(transition: .easeInOut(duration: 0.25))
+                self.onContentUpdated()
+                self.sgShowTileError(limit: false)
+            }
+        }
+        self.sgTileDisposable.set((sgSaveGiftTileSizes(account: self.context.account, peerId: self.peerId, sizes: updated)
+        |> deliverOnMainQueue).start(next: finish, error: { _ in finish(false) }))
+    }
+
+    private func sgShowTileError(limit: Bool) {
+        let strings = self.context.sharedContext.currentPresentationData.with { $0 }.strings
+        let ru = strings.baseLanguageCode.hasPrefix("ru")
+        let text = limit ? (ru ? "Можно изменить размер до 100 подарков." : "You can resize up to 100 gifts.") :
+            (ru ? "Не удалось сохранить размер подарка." : "Could not save the gift size.")
+        self.parentController?.present(textAlertController(context: self.context, title: nil, text: text, actions: [
+            TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
+        ]), in: .window(.root))
+    }
+

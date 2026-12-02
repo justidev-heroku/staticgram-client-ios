@@ -92,7 +92,7 @@ private let sgFrostPal: [[UInt32]] = [
 ]
 
 // Photo radius in u (the box is 100u).
-private func sgAvatarU(_ style: String) -> CGFloat {
+func sgAvatarU(_ style: String) -> CGFloat {
     switch style {
     case "inferno":
         return 36.0

@@ -34,3 +34,22 @@ public func sgApiGetTagColors(peer: Api.InputPeer) -> (FunctionDescription, Buff
         return result
     })
 }
+
+public func sgApiSetTagColor(peer: Api.InputPeer, participant: Api.InputPeer, color: Int32?) -> (FunctionDescription, Buffer, DeserializeFunctionResponse<Bool>) {
+    let buffer = Buffer()
+    buffer.appendInt32(Int32(bitPattern: 0xd31e06b5))
+    buffer.appendInt32(color == nil ? 0 : 1)
+    peer.serialize(buffer, true)
+    participant.serialize(buffer, true)
+    if let color {
+        buffer.appendInt32(color)
+    }
+    return (FunctionDescription(name: "sgtags.setTagColor", parameters: []), buffer, DeserializeFunctionResponse { buffer in
+        guard let signature = BufferReader(buffer).readInt32() else { return nil }
+        switch UInt32(bitPattern: signature) {
+        case 0x997275b5: return true
+        case 0xbc799737: return false
+        default: return nil
+        }
+    })
+}

@@ -4,22 +4,32 @@ import Display
 import SwiftSignalKit
 import TelegramCore
 import TelegramPresentationData
+import TelegramUIPreferences
 import ItemListUI
 import PresentationDataUtils
 import AccountContext
+import PeerInfoPanes
 
 // StaticGram: Settings > StaticGram. Badges, avatar frames, profile banners and member tag colors on/off,
 // the badges list sync, the server address and the connection diagnostics (assets/StaticGramSettings.swift).
 
 private final class SGSettingsArguments {
     let toggle: (SGSettingKey, Bool) -> Void
+    let toggleProfileV2: (Bool) -> Void
+    let editBadge: () -> Void
+    let editFrame: () -> Void
+    let editBanner: () -> Void
     let refreshBadges: () -> Void
     let copyDiagnostics: () -> Void
     let clearDiagnostics: () -> Void
     let shareFailedResponse: () -> Void
 
-    init(toggle: @escaping (SGSettingKey, Bool) -> Void, refreshBadges: @escaping () -> Void, copyDiagnostics: @escaping () -> Void, clearDiagnostics: @escaping () -> Void, shareFailedResponse: @escaping () -> Void) {
+    init(toggle: @escaping (SGSettingKey, Bool) -> Void, toggleProfileV2: @escaping (Bool) -> Void, editBadge: @escaping () -> Void, editFrame: @escaping () -> Void, editBanner: @escaping () -> Void, refreshBadges: @escaping () -> Void, copyDiagnostics: @escaping () -> Void, clearDiagnostics: @escaping () -> Void, shareFailedResponse: @escaping () -> Void) {
         self.toggle = toggle
+        self.toggleProfileV2 = toggleProfileV2
+        self.editBadge = editBadge
+        self.editFrame = editFrame
+        self.editBanner = editBanner
         self.refreshBadges = refreshBadges
         self.copyDiagnostics = copyDiagnostics
         self.clearDiagnostics = clearDiagnostics
@@ -36,6 +46,7 @@ private enum SGSettingsSection: Int32 {
 
 private enum SGSettingsEntry: ItemListNodeEntry {
     case header(Int32, SGSettingsSection, String)
+    case profileV2(Int32, SGSettingsSection, Bool)
     case toggle(Int32, SGSettingsSection, SGSettingKey, String, Bool, Bool)
     case info(Int32, SGSettingsSection, String, String)
     case action(Int32, SGSettingsSection, SGSettingsActionKind, String)
@@ -43,14 +54,14 @@ private enum SGSettingsEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case let .header(_, section, _), let .toggle(_, section, _, _, _, _), let .info(_, section, _, _), let .action(_, section, _, _), let .footer(_, section, _):
+        case let .header(_, section, _), let .profileV2(_, section, _), let .toggle(_, section, _, _, _, _), let .info(_, section, _, _), let .action(_, section, _, _), let .footer(_, section, _):
             return section.rawValue
         }
     }
 
     var stableId: Int32 {
         switch self {
-        case let .header(id, _, _), let .toggle(id, _, _, _, _, _), let .info(id, _, _, _), let .action(id, _, _, _), let .footer(id, _, _):
+        case let .header(id, _, _), let .profileV2(id, _, _), let .toggle(id, _, _, _, _, _), let .info(id, _, _, _), let .action(id, _, _, _), let .footer(id, _, _):
             return id
         }
     }
@@ -64,6 +75,8 @@ private enum SGSettingsEntry: ItemListNodeEntry {
         switch self {
         case let .header(_, _, text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
+        case let .profileV2(_, _, value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Profile v2", value: value, sectionId: self.section, style: .blocks, updated: arguments.toggleProfileV2)
         case let .toggle(_, _, key, title, value, enabled):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.toggle(key, value)
@@ -73,6 +86,12 @@ private enum SGSettingsEntry: ItemListNodeEntry {
         case let .action(_, _, kind, title):
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: kind == .destructive ? .destructive : .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 switch kind {
+                case .editBanner:
+                    arguments.editBanner()
+                case .editFrame:
+                    arguments.editFrame()
+                case .editBadge:
+                    arguments.editBadge()
                 case .refreshBadges:
                     arguments.refreshBadges()
                 case .copyDiagnostics:
@@ -91,6 +110,9 @@ private enum SGSettingsEntry: ItemListNodeEntry {
 
 private enum SGSettingsActionKind: Equatable {
     case refreshBadges
+    case editBadge
+    case editFrame
+    case editBanner
     case copyDiagnostics
     case shareFailedResponse
     case destructive
@@ -133,7 +155,7 @@ private func sgDiagnosticsReport(accountPeerId: EnginePeer.Id) -> String {
     return lines.joined(separator: "\n")
 }
 
-private func sgSettingsEntries(presentationData: PresentationData, state: SGSettingsState, accountPeerId: EnginePeer.Id) -> [SGSettingsEntry] {
+private func sgSettingsEntries(presentationData: PresentationData, state: SGSettingsState, profileV2: Bool, accountPeerId: EnginePeer.Id) -> [SGSettingsEntry] {
     let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
     var entries: [SGSettingsEntry] = []
 
@@ -144,8 +166,9 @@ private func sgSettingsEntries(presentationData: PresentationData, state: SGSett
     entries.append(.toggle(3, .badges, .badgeOverStatus, sgText(ru, "Бейдж вместо эмодзи-статуса", "Badge Over Emoji Status"), sgSetting(.badgeOverStatus), showBadges))
 
     let sync = sgBadgesSyncInfo()
-    let ownBadge = sgBadgeFileId(accountPeerId) != nil
-    entries.append(.info(4, .badges, sgText(ru, "Мой бейдж", "My Badge"), ownBadge ? sgText(ru, "есть", "set") : sgText(ru, "нет", "none")))
+    if sgBadgeProfile(accountPeerId) != nil {
+        entries.append(.action(4, .badges, .editBadge, sgText(ru, "Мой бейдж", "My Badge")))
+    }
     let syncLabel: String
     if sync.isFetching {
         syncLabel = sgText(ru, "загрузка…", "loading…")
@@ -168,7 +191,12 @@ private func sgSettingsEntries(presentationData: PresentationData, state: SGSett
     entries.append(.toggle(12, .frames, .animateAvatarFrames, sgText(ru, "Анимация рамок", "Animated Frames"), sgSetting(.animateAvatarFrames), showFrames))
     entries.append(.toggle(13, .frames, .profileBanners, sgText(ru, "Баннеры профиля", "Profile Banners"), sgSetting(.profileBanners), true))
     entries.append(.toggle(14, .frames, .memberTagColors, sgText(ru, "Цвета тегов участников", "Member Tag Colors"), sgSetting(.memberTagColors), true))
-    entries.append(.footer(15, .frames, sgText(ru,
+    entries.append(.action(15, .frames, .editFrame, sgText(ru, "Выбрать рамку", "Choose Frame")))
+    if sgBadgeProfile(accountPeerId) != nil {
+        entries.append(.action(16, .frames, .editBanner, sgText(ru, "Изменить баннер", "Edit Banner")))
+    }
+    entries.append(.profileV2(17, .frames, profileV2))
+    entries.append(.footer(18, .frames, sgText(ru,
         "Для экономии заряда выключите анимацию рамок. В режиме энергосбережения и с «Уменьшением движения» рамки и так статичны.",
         "Turn off frame animation to save battery. With Low Power Mode or Reduce Motion the frames are static anyway.")))
 
@@ -220,6 +248,20 @@ func staticGramSettingsController(context: AccountContext) -> ViewController {
         // posts sgSettingsDidChangeNotification: open chat lists and chats re-lay out on it
         sgSetSetting(key, value)
         refreshUI()
+    }, toggleProfileV2: { value in
+        let _ = context.sharedContext.accountManager.transaction { transaction in
+            transaction.updateSharedData(ApplicationSpecificSharedDataKeys.experimentalUISettings, { entry in
+                var settings = entry?.get(ExperimentalUISettings.self) ?? .defaultSettings
+                settings.profileV2 = value
+                return EnginePreferencesEntry(settings)
+            })
+        }.start()
+    }, editBadge: {
+        sgOpenBadge(context: context, peerId: context.account.peerId)
+    }, editFrame: {
+        presentControllerImpl?(sgFrameController(context: context))
+    }, editBanner: {
+        presentControllerImpl?(sgBannerController(context: context))
     }, refreshBadges: {
         sgRefreshBadgesNow()
         refreshUI()
@@ -269,10 +311,16 @@ func staticGramSettingsController(context: AccountContext) -> ViewController {
         }
     }
 
-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, statePromise.get(), tick.get(), notifications)
-    |> map { presentationData, state, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    let profileV2 = context.sharedContext.accountManager.sharedData(keys: Set([ApplicationSpecificSharedDataKeys.experimentalUISettings]))
+    |> map { view in
+        let settings = view.entries[ApplicationSpecificSharedDataKeys.experimentalUISettings]?.get(ExperimentalUISettings.self) ?? .defaultSettings
+        return settings.profileV2
+    }
+    |> distinctUntilChanged
+    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, statePromise.get(), tick.get(), notifications, profileV2)
+    |> map { presentationData, state, _, _, profileV2 -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("StaticGram"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: sgSettingsEntries(presentationData: presentationData, state: state, accountPeerId: context.account.peerId), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: sgSettingsEntries(presentationData: presentationData, state: state, profileV2: profileV2, accountPeerId: context.account.peerId), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 

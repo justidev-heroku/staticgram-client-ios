@@ -1,5 +1,6 @@
 import Foundation
 import Postbox
+import SwiftSignalKit
 
 // StaticGram: exteraStatic badges and avatar frames (Android BadgesController / ApiBadgeSource parity).
 // Source: the public profile list GET <sg_badges_api_url>profiles (badges.staticgram.top), the same
@@ -8,6 +9,13 @@ import Postbox
 // every 5 minutes while the UI asks for badges, and kept in UserDefaults so it is ready at launch.
 
 public let sgBadgesDidUpdateNotification = Notification.Name("StaticGramBadgesDidUpdate")
+
+public struct SGBadgeProfile: Equatable {
+    public let documentId: Int64
+    public let text: String
+    public let number: Int64?
+    public let canChange: Bool
+}
 
 public struct SGAvatarFrame: Equatable {
     public let style: String
@@ -40,7 +48,7 @@ private final class SGBadgesStore {
     private static let knownFrames: Set<String> = ["inferno", "pixel", "solitaire", "cosmos", "frost", "neko", "angel", "devil"]
 
     private let lock = NSLock()
-    private var badges: [String: Int64] = [:]
+    private var badges: [String: SGBadgeProfile] = [:]
     private var frames: [Int64: SGAvatarFrame] = [:]
     private var banners: [Int64: SGProfileBanner] = [:]
     private var nextFetch: Double = 0.0
@@ -70,7 +78,7 @@ private final class SGBadgesStore {
         guard let list = (try? JSONSerialization.jsonObject(with: data, options: [])) as? [Any] else {
             return nil
         }
-        var newBadges: [String: Int64] = [:]
+        var newBadges: [String: SGBadgeProfile] = [:]
         var newFrames: [Int64: SGAvatarFrame] = [:]
         var newBanners: [Int64: SGProfileBanner] = [:]
         for item in list {
@@ -83,7 +91,12 @@ private final class SGBadgesStore {
             let id = idNumber.int64Value
             let isChat = (profile["type"] as? String) == "CHAT"
             if let badge = profile["badge"] as? [String: Any], let documentId = badge["documentId"] as? NSNumber, documentId.int64Value != 0 {
-                newBadges[isChat ? "c\(id)" : "u\(id)"] = documentId.int64Value
+                newBadges[isChat ? "c\(id)" : "u\(id)"] = SGBadgeProfile(
+                    documentId: documentId.int64Value,
+                    text: badge["text"] as? String ?? "",
+                    number: (profile["number"] as? NSNumber)?.int64Value,
+                    canChange: profile["canChangeBadge"] as? Bool ?? false
+                )
             }
             if !isChat, let style = profile["frame"] as? String, SGBadgesStore.knownFrames.contains(style) {
                 var params: [String: String] = [:]
@@ -186,7 +199,7 @@ private final class SGBadgesStore {
         return info
     }
 
-    func badge(_ peerId: PeerId) -> Int64? {
+    func badge(_ peerId: PeerId) -> SGBadgeProfile? {
         self.refreshIfNeeded()
         guard let key = SGBadgesStore.key(peerId) else {
             return nil
@@ -236,7 +249,7 @@ public func sgBadgeFileId(_ peerId: PeerId) -> Int64? {
     if !sgSetting(.showBadges) {
         return nil
     }
-    return sgBadgesStore.badge(peerId)
+    return sgBadgesStore.badge(peerId)?.documentId
 }
 
 // The badge next to message author names (single status slot), if shown there.
@@ -275,4 +288,48 @@ public func sgRefreshBadgesNow() {
 
 public func sgBadgesSyncInfo() -> SGBadgesSyncInfo {
     return sgBadgesStore.syncInfo()
+}
+
+
+public func sgBadgeProfile(_ peerId: PeerId) -> SGBadgeProfile? {
+    return sgBadgesStore.badge(peerId)
+}
+
+public enum SGAppearanceCommandError: Error {
+    case unavailable
+    case rejected(String)
+}
+
+public func sgAppearanceCommand(engine: TelegramEngine, accountPeerId: PeerId, query: String) -> Signal<String, SGAppearanceCommandError> {
+    return engine.peers.resolvePeerByName(name: "StaticBadgesBot", referrer: nil)
+    |> filter { result in
+        if case .result = result { return true }
+        return false
+    }
+    |> take(1)
+    |> castError(SGAppearanceCommandError.self)
+    |> mapToSignal { result -> Signal<String, SGAppearanceCommandError> in
+        guard case let .result(peer?) = result, case let .user(user) = peer, user.botInfo != nil else {
+            return .fail(.unavailable)
+        }
+        return engine.messages.requestChatContextResults(botId: peer.id, peerId: accountPeerId, query: query, offset: "")
+        |> mapError { _ in SGAppearanceCommandError.unavailable }
+        |> mapToSignal { response -> Signal<String, SGAppearanceCommandError> in
+            guard let item = response?.results.results.first else { return .fail(.unavailable) }
+            let reply: String?
+            switch item {
+            case let .externalReference(reference): reply = reference.description
+            case let .internalReference(reference): reply = reference.description
+            }
+            guard let reply, !reply.isEmpty else { return .fail(.unavailable) }
+            if reply.hasPrefix("error:") || reply.hasPrefix("usage:") {
+                return .fail(.rejected(reply))
+            }
+            if reply == "ok" {
+                sgRefreshBadgesNow()
+            }
+            return .single(reply)
+        }
+    }
+    |> timeout(20, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.unavailable))
 }

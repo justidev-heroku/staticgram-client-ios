@@ -48,6 +48,18 @@ private final class SGMemberTagColorsStore {
         UserDefaults.standard.set(out, forKey: SGMemberTagColorsStore.defaultsKey)
     }
 
+    func apply(account: Account, channel: TelegramChannel, userId: PeerId, color: UInt32?) {
+        let key = "\(account.peerId.id._internalGetInt64Value()):\(channel.id.id._internalGetInt64Value())"
+        self.lock.lock()
+        self.colors[key, default: [:]][userId.id._internalGetInt64Value()] = color
+        self.lastLoad[key] = CFAbsoluteTimeGetCurrent()
+        self.save()
+        self.lock.unlock()
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: sgMemberTagColorsDidUpdateNotification, object: nil)
+        }
+    }
+
     func color(account: Account, channel: TelegramChannel, userId: PeerId) -> UInt32? {
         guard case .group = channel.info, sgSetting(.memberTagColors) else {
             return nil
@@ -76,6 +88,10 @@ private final class SGMemberTagColorsStore {
                     map[item.userId] = UInt32(bitPattern: item.color) & 0xffffff
                 }
                 self.lock.lock()
+                guard self.lastLoad[key] == now else {
+                    self.lock.unlock()
+                    return
+                }
                 let changed = (self.colors[key] ?? [:]) != map
                 if changed {
                     self.colors[key] = map
@@ -100,13 +116,48 @@ public func sgMemberTagColor(account: Account, channel: TelegramChannel, userId:
     return sgMemberTagColorsStore.color(account: account, channel: channel, userId: userId)
 }
 
-// StaticGram: sg://update, an on-demand help.getAppUpdate (the 12 h poll is managedAppUpdateInfo).
-public func sgCheckAppUpdate(account: Account) -> Signal<AppUpdateInfo?, NoError> {
-    return account.network.request(Api.functions.help.getAppUpdate(source: ""))
-    |> map { result -> AppUpdateInfo? in
-        return AppUpdateInfo(apiAppUpdate: result)
+public enum SGTagColorError: Error {
+    case unavailable
+    case server(String)
+}
+
+public func sgSetMemberTagColor(account: Account, channel: TelegramChannel, member: EnginePeer, color: UInt32?) -> Signal<Never, SGTagColorError> {
+    guard case .group = channel.info, let peer = apiInputPeer(channel),
+          let participant = apiInputPeer(member._asPeer()), color.map({ $0 <= 0xffffff }) ?? true else {
+        return .fail(.unavailable)
     }
-    |> `catch` { _ -> Signal<AppUpdateInfo?, NoError> in
-        return .single(nil)
+    return account.network.request(sgApiSetTagColor(peer: peer, participant: participant, color: color.map { Int32($0) }), automaticFloodWait: false)
+    |> mapError { SGTagColorError.server($0.errorDescription ?? "TAG_COLOR_UNAVAILABLE") }
+    |> mapToSignal { applied -> Signal<Never, SGTagColorError> in
+        guard applied else { return .fail(.unavailable) }
+        sgMemberTagColorsStore.apply(account: account, channel: channel, userId: member.id, color: color)
+        return .complete()
+    }
+}
+
+public enum SGAppUpdateCheckResult {
+    case response(AppUpdateInfo?)
+    case unavailable
+}
+
+public func sgCheckAppUpdate(account: Account) -> Signal<SGAppUpdateCheckResult, NoError> {
+    return account.network.request(Api.functions.help.getAppUpdate(source: ""), automaticFloodWait: false)
+    |> map { SGAppUpdateCheckResult.response(AppUpdateInfo(apiAppUpdate: $0)) }
+    |> `catch` { _ -> Signal<SGAppUpdateCheckResult, NoError> in .single(.unavailable) }
+    |> timeout(20, queue: Queue.concurrentDefaultQueue(), alternate: .single(.unavailable))
+}
+
+public func sgPeriodicAppUpdates(account: Account, foreground: Signal<Bool, NoError>) -> Signal<AppUpdateInfo?, NoError> {
+    return foreground
+    |> distinctUntilChanged
+    |> mapToSignal { active -> Signal<AppUpdateInfo?, NoError> in
+        guard active else { return .complete() }
+        let poll = sgCheckAppUpdate(account: account)
+        |> mapToSignal { result -> Signal<AppUpdateInfo?, NoError> in
+            if case let .response(info) = result { return .single(info) }
+            return .complete()
+        }
+        let interval: Signal<AppUpdateInfo?, NoError> = .complete() |> suspendAwareDelay(600, queue: Queue.concurrentDefaultQueue())
+        return (poll |> then(interval)) |> restart
     }
 }

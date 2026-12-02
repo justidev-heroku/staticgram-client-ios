@@ -40,14 +40,21 @@ func sgIsUpdateCheckUrl(_ url: String) -> Bool {
 
 func sgOpenAppUpdateCheck(context: AccountContext) {
     let _ = (sgCheckAppUpdate(account: context.account)
-    |> deliverOnMainQueue).start(next: { info in
-        if let info {
+    |> deliverOnMainQueue).start(next: { result in
+        if case let .response(.some(info)) = result {
             let controller = updateInfoController(context: context, appUpdateInfo: info)
             context.sharedContext.mainWindow?.present(controller, on: .update)
             return
         }
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        if case .unavailable = result {
+            context.sharedContext.presentGlobalController(textAlertController(context: context, title: nil, text: ru ? "Не удалось проверить обновление." : "Could not check for an update.", actions: [
+                TextAlertAction(type: .genericAction, title: ru ? "Повторить" : "Try Again", action: { sgOpenAppUpdateCheck(context: context) }),
+                TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_Cancel, action: {})
+            ]), nil)
+            return
+        }
         let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
         let text = ru ? "У вас последняя версия StaticGram (\(version))." : "You have the latest version of StaticGram (\(version))."
         context.sharedContext.presentGlobalController(textAlertController(context: context, title: nil, text: text, actions: [

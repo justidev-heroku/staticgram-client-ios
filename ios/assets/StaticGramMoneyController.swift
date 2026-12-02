@@ -8,6 +8,7 @@ import ItemListUI
 import PresentationDataUtils
 import AccountContext
 import PromptUI
+import PeerInfoPanes
 
 // StaticGram: Settings > Money (port of Android SGMoneyActivity). Custodial GRAM and Stars on the
 // StaticGram server: balances, send to a user, send GRAM to an address, who may send me money.
@@ -20,6 +21,7 @@ private enum SGMoneyCurrency: Equatable {
 
 private enum SGMoneyAction: Equatable {
     case refresh
+    case walletCards
     case sendGramToUser
     case sendGramToAddress
     case gramHistory
@@ -123,6 +125,7 @@ private func sgMoneyEntries(presentationData: PresentationData, state: SGMoneySt
     case let .failed(text):
         gramLabel = text
     }
+    entries.append(.action(-1, .gram, .walletCards, sgT(ru, "Карточки балансов", "Balance Cards"), true))
     entries.append(.header(0, .gram, "GRAM"))
     entries.append(.info(1, .gram, sgT(ru, "Баланс", "Balance"), gramLabel))
     entries.append(.action(2, .gram, .sendGramToUser, sgT(ru, "Отправить пользователю", "Send to User"), !state.sending))
@@ -292,6 +295,8 @@ func staticGramMoneyController(context: AccountContext) -> ViewController {
     let arguments = SGMoneyArguments(action: { action in
         let ru = isRussian()
         switch action {
+        case .walletCards:
+            sgOpenWalletCards(context: context, peerId: context.account.peerId)
         case .refresh:
             reloadBalance()
             reloadPrivacy()

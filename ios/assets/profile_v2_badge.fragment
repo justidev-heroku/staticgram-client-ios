@@ -1,0 +1,31 @@
+        if let peerId = peer?.id, let fileId = sgFileId {
+            let frame = CGRect(x: credibilityMinX, y: lastLineCenterY - markSize.height / 2.0, width: markSize.width, height: markSize.height)
+            let _ = self.sgBadge.update(
+                transition: markTransition,
+                component: AnyComponent(EmojiStatusComponent(
+                    context: context,
+                    animationCache: context.animationCache,
+                    animationRenderer: context.animationRenderer,
+                    content: .animation(content: self.markEmoji(fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: theme.list.mediaPlaceholderColor, themeColor: colors.premiumBadge, loopMode: .forever),
+                    size: markSize,
+                    isVisibleForAnimations: true,
+                    useSharedAnimation: true,
+                    action: { sgOpenBadge(context: context, peerId: peerId) }
+                )),
+                environment: {},
+                containerSize: markSize
+            )
+            if let view = self.sgBadge.view {
+                if view.superview == nil {
+                    self.addSubview(view)
+                }
+                view.isHidden = false
+                view.transform = .identity
+                view.alpha = 1.0
+                transition.setFrame(view: view, frame: frame)
+                self.rest.markCenters[ObjectIdentifier(view)] = CGPoint(x: frame.midX, y: frame.midY)
+            }
+        } else {
+            self.sgBadge.view?.isHidden = true
+        }
+
