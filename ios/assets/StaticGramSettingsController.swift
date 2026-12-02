@@ -229,7 +229,7 @@ private func sgSettingsEntries(presentationData: PresentationData, state: SGSett
     return entries
 }
 
-func staticGramSettingsController(context: AccountContext) -> ViewController {
+func staticGramSettingsListController(context: AccountContext) -> ViewController {
     let initialState = SGSettingsState(copied: false)
     let statePromise = ValuePromise(initialState, ignoreRepeated: true)
     let stateValue = Atomic(value: initialState)

@@ -192,7 +192,7 @@ private final class SGCardsController: ViewController {
         }
         self.stickerViews = []
         guard let item = self.item else { return }
-        let canEdit = self.peerId == self.context.account.peerId && self.data?.purchased == true
+        let canEdit = !self.busy && self.peerId == self.context.account.peerId && self.data?.purchased == true
         for (index, sticker) in item.stickers.enumerated() {
             let file: TelegramMediaFile?
             switch sticker.media {
@@ -301,11 +301,13 @@ private final class SGCardsController: ViewController {
         self.present(picker, animated: true)
     }
 
-    private func pickGift(asBackground: Bool) {
+    private func pickGift(asBackground: Bool, after previousCount: Int? = nil) {
         self.giftsRequest.set((self.ownGifts.state
         |> filter { state in
-            if case .loading = state.dataState { return false }
-            return true
+            if case let .ready(canLoadMore, _) = state.dataState {
+                return previousCount.map { state.gifts.count > $0 || !canLoadMore } ?? true
+            }
+            return false
         }
         |> take(1)
         |> deliverOnMainQueue).start(next: { [weak self] state in
@@ -323,6 +325,13 @@ private final class SGCardsController: ViewController {
                 picker.addAction(UIAlertAction(title: self.tr("Стандартный фон", "Default Background"), style: .default) { [weak self] _ in
                     self?.item?.background = nil
                     self?.refresh()
+                })
+            }
+            if case .ready(true, _) = state.dataState {
+                picker.addAction(UIAlertAction(title: self.tr("Загрузить ещё", "Load More"), style: .default) { [weak self] _ in
+                    guard let self else { return }
+                    self.pickGift(asBackground: asBackground, after: state.gifts.count)
+                    self.ownGifts.loadMore()
                 })
             }
             picker.addAction(UIAlertAction(title: self.tr("Отмена", "Cancel"), style: .cancel))

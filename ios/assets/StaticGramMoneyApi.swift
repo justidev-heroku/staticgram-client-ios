@@ -187,3 +187,26 @@ public func sgApiSetMoneyPrivacy(_ value: SGApiMoneyPrivacy) -> (FunctionDescrip
         return sgParseMoneyPrivacy(buffer)
     })
 }
+
+public enum SGApiNftRecipient {
+    case user(Api.InputUser)
+    case address(String)
+}
+
+public func sgApiTransferNft(address: String, recipient: SGApiNftRecipient, requestKey: String) -> (FunctionDescription, Buffer, DeserializeFunctionResponse<Bool>) {
+    let buffer = Buffer()
+    buffer.appendInt32(0x376c68d3)
+    switch recipient {
+    case .user: buffer.appendInt32(1)
+    case .address: buffer.appendInt32(2)
+    }
+    serializeString(address, buffer: buffer, boxed: false)
+    switch recipient {
+    case let .user(user): user.serialize(buffer, true)
+    case let .address(to): serializeString(to, buffer: buffer, boxed: false)
+    }
+    serializeString(requestKey, buffer: buffer, boxed: false)
+    return (FunctionDescription(name: "gramwallet.transferNft", parameters: []), buffer, DeserializeFunctionResponse { buffer in
+        return sgReadBool(BufferReader(buffer))
+    })
+}

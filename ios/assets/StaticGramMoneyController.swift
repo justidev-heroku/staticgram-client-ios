@@ -22,6 +22,8 @@ private enum SGMoneyCurrency: Equatable {
 private enum SGMoneyAction: Equatable {
     case refresh
     case walletCards
+    case domains
+    case collectibles
     case sendGramToUser
     case sendGramToAddress
     case gramHistory
@@ -126,6 +128,8 @@ private func sgMoneyEntries(presentationData: PresentationData, state: SGMoneySt
         gramLabel = text
     }
     entries.append(.action(-1, .gram, .walletCards, sgT(ru, "Карточки балансов", "Balance Cards"), true))
+    entries.append(.action(7, .gram, .domains, sgT(ru, "Домены .ton", ".ton Domains"), true))
+    entries.append(.action(8, .gram, .collectibles, sgT(ru, "Коллекционные NFT", "Collectibles"), true))
     entries.append(.header(0, .gram, "GRAM"))
     entries.append(.info(1, .gram, sgT(ru, "Баланс", "Balance"), gramLabel))
     entries.append(.action(2, .gram, .sendGramToUser, sgT(ru, "Отправить пользователю", "Send to User"), !state.sending))
@@ -164,7 +168,7 @@ private func sgMoneyEntries(presentationData: PresentationData, state: SGMoneySt
     return entries
 }
 
-func staticGramMoneyController(context: AccountContext) -> ViewController {
+public func staticGramMoneyController(context: AccountContext) -> ViewController {
     let statePromise = ValuePromise(SGMoneyState(), ignoreRepeated: true)
     let stateValue = Atomic(value: SGMoneyState())
     let updateState: ((inout SGMoneyState) -> Void) -> Void = { f in
@@ -177,6 +181,7 @@ func staticGramMoneyController(context: AccountContext) -> ViewController {
 
     var pushImpl: ((ViewController) -> Void)?
     var presentImpl: ((ViewController) -> Void)?
+    var presentUIKitImpl: ((UIViewController) -> Void)?
 
     let presentationData: () -> PresentationData = {
         return context.sharedContext.currentPresentationData.with { $0 }
@@ -295,6 +300,10 @@ func staticGramMoneyController(context: AccountContext) -> ViewController {
     let arguments = SGMoneyArguments(action: { action in
         let ru = isRussian()
         switch action {
+        case .collectibles:
+            presentUIKitImpl?(sgCollectiblesController(context: context))
+        case .domains:
+            presentUIKitImpl?(sgDomainsController(context: context))
         case .walletCards:
             sgOpenWalletCards(context: context, peerId: context.account.peerId)
         case .refresh:
@@ -385,6 +394,9 @@ func staticGramMoneyController(context: AccountContext) -> ViewController {
     let controller = ItemListController(context: context, state: signal)
     pushImpl = { [weak controller] pushed in
         controller?.push(pushed)
+    }
+    presentUIKitImpl = { [weak controller] presented in
+        controller?.present(presented, animated: true)
     }
     presentImpl = { [weak controller] presented in
         controller?.present(presented, in: .window(.root))

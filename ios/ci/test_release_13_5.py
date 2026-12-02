@@ -96,3 +96,64 @@ def test_gift_tiles_reload_and_recover_after_rejected_changes(source):
     assert "sgSaveGiftTileSizes(account: self.context.account, peerId: self.peerId, sizes: updated)" in code
     assert "self.sgTileSizes = previous" in code
     assert "width: itemSize.width, height: itemSize.height" in code
+
+
+@pytest.mark.parametrize("filename, constructors", [
+    ("StaticGramDomainsApi.swift", ["0x38c639e7", "0xc2f511da", "0xe7f1f9ae", "0xb5cb23b7"]),
+    ("StaticGramMoneyApi.swift", ["0x376c68d3"]),
+])
+def test_wallet_and_domain_wire_methods(source, filename, constructors):
+    code = (source / "submodules/TelegramApi/Sources" / filename).read_text()
+    assert all(constructor in code for constructor in constructors)
+
+
+def test_star_transfer_service_receipt_is_in_telegram_schema(source):
+    api = (source / "submodules/TelegramApi/swift_scheme.tl").read_text()
+    action = (source / "submodules/TelegramCore/Sources/ApiUtils/TelegramMediaAction.swift").read_text()
+    assert "messageActionSgStarsTransfer#ff0e4d1d flags:# outgoing:flags.1?true stars:long transaction_id:string comment:flags.0?string = MessageAction;" in api
+    assert "case let .messageActionSgStarsTransfer(data):" in action
+    assert "lines.append(comment)" in action
+    assert "data.transactionId" in action
+
+
+def test_money_menu_opens_custodial_collectibles_and_domains(source):
+    root = source / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources"
+    money = (root / "StaticGramMoneyController.swift").read_text()
+    assert "presentUIKitImpl?(sgCollectiblesController(context: context))" in money
+    assert "presentUIKitImpl?(sgDomainsController(context: context))" in money
+    assert "engine.wallet.getNfts(offset: offset)" in (root / "StaticGramCollectiblesController.swift").read_text()
+
+
+def test_settings_entry_opens_live_appearance_preview(source):
+    root = source / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources"
+    appearance = (root / "StaticGramAppearanceController.swift").read_text()
+    assert "return SGAppearanceController(context: context)" in appearance
+    assert "settings.profileV2 = value" in appearance
+    assert "self.preview.selection = sgAvatarFrame(peerId)" in appearance
+    assert "self.banner.setBanner(sgProfileBanner(peerId))" in appearance
+
+
+def test_settings_v2_exposes_staticgram_and_money(source):
+    settings = source / "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings"
+    routes = (settings / "SettingsActions.swift").read_text()
+    rows = (settings / "SettingsRowViews.swift").read_text()
+    assert "self.trimPush(staticGramSettingsController(context: context))" in routes
+    assert "self.trimPush(staticGramMoneyController(context: context))" in routes
+    assert "destination: .staticGram)" in rows and "destination: .staticGramMoney)" in rows
+
+
+def test_gift_tile_keys_use_the_owner_independent_of_the_message_sender(source):
+    root = source / "submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources"
+    code = (root / "GiftsListView.swift").read_text()
+    assert "EngineMessage.Id(peerId: self.peerId, namespace: Namespaces.Message.Cloud, id: messageId.id)" in code
+    assert "product.reference.flatMap { self.sgTileSize($0) }" in code
+    assert "self?.sgSaveTile(reference: key, size: size)" in code
+
+
+def test_automatic_updates_follow_foreground_and_retry_after_failed_lookup(source):
+    ui = (source / "submodules/TelegramUI/Sources/ApplicationContext.swift").read_text()
+    core = (source / "submodules/TelegramCore/Sources/StaticGramTagColors.swift").read_text()
+    assert "sgPeriodicAppUpdates(account: context.account, foreground: context.sharedContext.applicationBindings.applicationInForeground)" in ui
+    assert "guard active else { return .complete() }" in core
+    assert "suspendAwareDelay(600" in core
+    assert "return (poll |> then(interval)) |> restart" in core

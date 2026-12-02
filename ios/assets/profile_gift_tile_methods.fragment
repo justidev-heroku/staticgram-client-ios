@@ -1,9 +1,24 @@
+    private func sgTileKey(_ reference: StarGiftReference) -> StarGiftReference? {
+        switch reference {
+        case let .message(messageId):
+            return .message(messageId: EngineMessage.Id(peerId: self.peerId, namespace: Namespaces.Message.Cloud, id: messageId.id))
+        case .peer:
+            return reference
+        case .slug:
+            return nil
+        }
+    }
+
+    private func sgTileSize(_ reference: StarGiftReference) -> SGGiftTileSize? {
+        return self.sgTileKey(reference).flatMap { self.sgTileSizes[$0] }
+    }
+
     func sgEditTile(reference: StarGiftReference, preview: UIView) {
-        guard !self.canSelect, !self.sgSavingTile, let controller = self.parentController else { return }
+        guard !self.canSelect, !self.sgSavingTile, let key = self.sgTileKey(reference), let controller = self.parentController else { return }
         let presentation = self.context.sharedContext.currentPresentationData.with { $0 }
         let ru = presentation.strings.baseLanguageCode.hasPrefix("ru")
-        let editor = SGGiftTileEditor(preview: preview, size: self.sgTileSizes[reference] ?? .regular, ru: ru, apply: { [weak self] size in
-            self?.sgSaveTile(reference: reference, size: size)
+        let editor = SGGiftTileEditor(preview: preview, size: self.sgTileSize(reference) ?? .regular, ru: ru, apply: { [weak self] size in
+            self?.sgSaveTile(reference: key, size: size)
         })
         controller.present(editor, animated: true)
     }
@@ -45,4 +60,3 @@
             TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
         ]), in: .window(.root))
     }
-

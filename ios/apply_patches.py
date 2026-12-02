@@ -1217,6 +1217,7 @@ shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramSettingsController.swift
 print("[patch] PeerInfoScreen/Sources/StaticGramSettingsController.swift added")
 shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramFrameController.swift"), path(PEERINFO + "StaticGramFrameController.swift"))
 shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramBannerController.swift"), path(PEERINFO + "StaticGramBannerController.swift"))
+shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramAppearanceController.swift"), path(PEERINFO + "StaticGramAppearanceController.swift"))
 replace(PEERINFO + "PeerInfoScreen.swift",
         "    case stars\n    case ton\n    case wallet\n}\n",
         "    case stars\n    case ton\n    case wallet\n    case staticGram // StaticGram, see 4w\n    case staticGramMoney // StaticGram, see 4za\n}\n")
@@ -1543,7 +1544,7 @@ replace(gifts_list,
         "        let itemsInRow = max(1, min(starsProducts.count, defaultItemsInRow))\n",
         "        let usesSizedTiles = !self.isReordering && starsProducts.contains { product in\n"
         "            guard let reference = product.reference else { return false }\n"
-        "            return (self.sgTileSizes[reference] ?? .regular) != .regular\n"
+        "            return (self.sgTileSize(reference) ?? .regular) != .regular\n"
         "        }\n"
         "        let itemsInRow = usesSizedTiles ? defaultItemsInRow : max(1, min(starsProducts.count, defaultItemsInRow))\n")
 replace(gifts_list,
@@ -1555,7 +1556,7 @@ replace(gifts_list,
 replace(gifts_list,
         "        for product in starsProducts {\n            var isVisible = false\n",
         "        for product in starsProducts {\n"
-        "            let tile: SGGiftTileSize = usesSizedTiles ? product.reference.flatMap { self.sgTileSizes[$0] } ?? .regular : .regular\n"
+        "            let tile: SGGiftTileSize = usesSizedTiles ? product.reference.flatMap { self.sgTileSize($0) } ?? .regular : .regular\n"
         "            let width = min(itemsInRow, Int(tile.width))\n"
         "            let height = Int(tile.height)\n"
         "            let tileMask = (1 << width) - 1\n"
@@ -1618,11 +1619,13 @@ replace(v2_header, "    private let sgBadge = ComponentView<Empty>()\n",
 replace(v2_header, "    func updateAvatarUpload(image:",
         "    func sgUpdateBanner(_ banner: SGProfileBanner?, height: CGFloat, width: CGFloat, tint: UIColor) {\n"
         "        guard let banner else {\n"
+        "            self.backgroundColor = nil\n"
         "            self.sgBannerView?.setBanner(nil)\n"
         "            self.sgBannerView?.removeFromSuperview()\n"
         "            self.sgBannerView = nil\n"
         "            return\n"
         "        }\n"
+        "        self.backgroundColor = UIColor(white: 0.12, alpha: 1.0)\n"
         "        let view = self.sgBannerView ?? SGProfileBannerView(frame: .zero)\n"
         "        if view.superview == nil {\n"
         "            self.insertSubview(view, at: 0)\n"
@@ -1684,7 +1687,7 @@ replace(v2_header, "    static func balanceContent(title:",
         "    }\n\n"
         "    static func balanceContent(title:")
 replace(v2_layout, "        if profileShowsWalletBalance(balanceNano:",
-        "        let sgCards = snapshot.isMediaOnly ? nil : self.controller?.sgCards.flatMap { $0.cards.isEmpty ? nil : $0 }\n"
+        "        let sgCards = snapshot.isMediaOnly ? nil : (self.controller as? ProfileScreen)?.sgCards.flatMap { $0.cards.isEmpty ? nil : $0 }\n"
         "        if let sgCards {\n"
         "            input.balancePillSize = ProfileHeaderPillView.measure(ProfileHeaderView.sgCardsContent(sgCards, color: .white), style: ProfileHeaderPillView.balanceStyle)\n"
         "        } else if profileShowsWalletBalance(balanceNano:")
@@ -1703,11 +1706,61 @@ v2_music = PROFILE_ROOT + "PageCore/ProfilePageCore+Music.swift"
 replace(v2_music, "import ProfileMusicAnalysis\n", "import ProfileMusicAnalysis\nimport PeerInfoPanes\n")
 replace(v2_music,
         "                self.controller?.pageCoreRoute(.openWallet, source: .row(\"balance\", view))\n",
-        "                if let controller = self.controller, let context = self.context, let cards = controller.sgCards, !cards.cards.isEmpty {\n"
+        "                if let controller = self.controller as? ProfileScreen, let context = self.context, let cards = controller.sgCards, !cards.cards.isEmpty {\n"
         "                    sgOpenWalletCards(context: context, peerId: controller.peerId)\n"
         "                } else {\n"
         "                    self.controller?.pageCoreRoute(.openWallet, source: .row(\"balance\", view))\n"
         "                }\n")
+
+# ---------------------------------------------------------------- .ton domains and Stars transfer service receipts
+for name, destination in (
+    ("StaticGramDomainsApi.swift", "submodules/TelegramApi/Sources/"),
+    ("StaticGramDomains.swift", "submodules/TelegramCore/Sources/"),
+    ("StaticGramDomainsController.swift", PEERINFO),
+    ("StaticGramCollectiblesController.swift", PEERINFO),
+):
+    shutil.copyfile(os.path.join(PATCHES, "assets", name), path(destination + name))
+
+replace("submodules/TelegramApi/swift_scheme.tl",
+        "messageActionGramTransfer#34f87469",
+        "messageActionSgStarsTransfer#ff0e4d1d flags:# outgoing:flags.1?true stars:long transaction_id:string comment:flags.0?string = MessageAction;\n"
+        "messageActionGramTransfer#34f87469")
+replace("submodules/TelegramCore/Sources/ApiUtils/TelegramMediaAction.swift",
+        "    case let .messageActionGramTransfer(messageActionGramTransferData):\n",
+        "    case let .messageActionSgStarsTransfer(data):\n"
+        "        let direction = (data.flags & (1 << 1)) == 0 ? \"+\" : \"−\"\n"
+        "        var lines = [\"\\(direction)\\(data.stars) ★\"]\n"
+        "        if let comment = data.comment, !comment.isEmpty {\n"
+        "            lines.append(comment)\n"
+        "        }\n"
+        "        if !data.transactionId.isEmpty {\n"
+        "            lines.append(\"#\\(data.transactionId)\")\n"
+        "        }\n"
+        "        return TelegramMediaAction(action: .customText(text: lines.joined(separator: \"\\n\"), entities: [], additionalAttributes: nil))\n"
+        "    case let .messageActionGramTransfer(messageActionGramTransferData):\n")
+
+# ---------------------------------------------------------------- StaticGram entries in Settings v2
+settings_v2_actions = PROFILE_ROOT + "Settings/SettingsActions.swift"
+replace(settings_v2_actions, "import SettingsModel\n",
+        "import SettingsModel\n"
+        "import func PeerInfoScreen.staticGramSettingsController\n"
+        "import func PeerInfoScreen.staticGramMoneyController\n")
+replace(settings_v2_actions, "    case appearance\n",
+        "    case appearance\n    case staticGram\n    case staticGramMoney\n")
+replace(settings_v2_actions,
+        "        case .appearance:\n            self.trimPush(themeSettingsController(context: context))\n",
+        "        case .appearance:\n            self.trimPush(themeSettingsController(context: context))\n"
+        "        case .staticGram:\n            self.trimPush(staticGramSettingsController(context: context))\n"
+        "        case .staticGramMoney:\n            self.trimPush(staticGramMoneyController(context: context))\n")
+replace(PROFILE_ROOT + "Settings/SettingsRowViews.swift",
+        "                    cardRows.append(disclosure(\"appearance\", icon: PresentationResourcesSettings.appearance, title: strings.Settings_Appearance, destination: .appearance))\n",
+        "                    cardRows.append(disclosure(\"appearance\", icon: PresentationResourcesSettings.appearance, title: strings.Settings_Appearance, destination: .appearance))\n"
+        "                    cardRows.append(disclosure(\"staticGram\", icon: PresentationResourcesSettings.business, title: \"StaticGram\", destination: .staticGram))\n"
+        "                    cardRows.append(disclosure(\"staticGramMoney\", icon: PresentationResourcesSettings.gramEarnings, title: strings.baseLanguageCode.hasPrefix(\"ru\") ? \"Деньги\" : \"Money\", destination: .staticGramMoney))\n")
+replace(PROFILE_ROOT.removesuffix("Sources/") + "BUILD",
+        '        "//submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes",\n',
+        '        "//submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes",\n'
+        '        "//submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen",\n')
 
 # ---------------------------------------------------------------- 5. build flags
 with open(path(".bazelrc"), "a") as f:

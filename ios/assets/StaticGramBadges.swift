@@ -53,6 +53,7 @@ private final class SGBadgesStore {
     private var banners: [Int64: SGProfileBanner] = [:]
     private var nextFetch: Double = 0.0
     private var fetching = false
+    private var refreshQueued = false
     private var lastSync: Double?
     private var lastError: String?
 
@@ -173,6 +174,11 @@ private final class SGBadgesStore {
                 self.nextFetch = CFAbsoluteTimeGetCurrent() + 60.0
                 self.lastError = failure
             }
+            let again = self.refreshQueued
+            self.refreshQueued = false
+            if again {
+                self.nextFetch = 0.0
+            }
             self.lock.unlock()
             if let failure {
                 sgDiagNote("badges: \(failure)")
@@ -182,11 +188,19 @@ private final class SGBadgesStore {
                     NotificationCenter.default.post(name: sgBadgesDidUpdateNotification, object: nil)
                 }
             }
+            if again {
+                self.refreshIfNeeded()
+            }
         }).resume()
     }
 
     func forceRefresh() {
         self.lock.lock()
+        if self.fetching {
+            self.refreshQueued = true
+            self.lock.unlock()
+            return
+        }
         self.nextFetch = 0.0
         self.lock.unlock()
         self.refreshIfNeeded()

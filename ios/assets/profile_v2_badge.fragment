@@ -28,4 +28,3 @@
         } else {
             self.sgBadge.view?.isHidden = true
         }
-

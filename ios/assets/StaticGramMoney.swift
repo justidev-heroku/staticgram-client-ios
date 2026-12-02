@@ -217,3 +217,28 @@ public func sgMoneyErrorText(_ error: SGMoneyError, russian: Bool) -> String {
         return code
     }
 }
+
+public enum SGNftRecipient {
+    case user(EnginePeer.Id)
+    case address(String)
+}
+
+public func sgTransferNft(account: Account, address: String, recipient: SGNftRecipient, requestKey: String) -> Signal<Bool, SGMoneyError> {
+    let recipientSignal: Signal<SGApiNftRecipient?, NoError>
+    switch recipient {
+    case let .user(user):
+        recipientSignal = account.postbox.transaction { transaction in
+            return transaction.getPeer(user).flatMap(apiInputUser).map(SGApiNftRecipient.user)
+        }
+    case let .address(destination):
+        recipientSignal = .single(.address(destination))
+    }
+    return recipientSignal
+    |> castError(SGMoneyError.self)
+    |> mapToSignal { input -> Signal<Bool, SGMoneyError> in
+        guard let input else { return .fail(.userNotFound) }
+        return account.network.request(sgApiTransferNft(address: address, recipient: input, requestKey: requestKey), automaticFloodWait: false)
+        |> mapError(sgMoneyError)
+    }
+    |> timeout(20, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.parse))
+}
