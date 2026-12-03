@@ -1727,6 +1727,12 @@ replace("submodules/TelegramApi/swift_scheme.tl",
         "messageActionGramTransfer#34f87469",
         "messageActionSgStarsTransfer#ff0e4d1d flags:# outgoing:flags.1?true stars:long transaction_id:string comment:flags.0?string = MessageAction;\n"
         "messageActionGramTransfer#34f87469")
+replace("submodules/TelegramCore/Sources/ApiUtils/StoreMessage_Telegram.swift",
+        "                case .messageActionStarGiftOnchainOffer:\n",
+        "                case .messageActionSgStarsTransfer:\n"
+        "                    // The receipt has no peer IDs beyond the service message itself.\n"
+        "                    break\n"
+        "                case .messageActionStarGiftOnchainOffer:\n")
 replace("submodules/TelegramCore/Sources/ApiUtils/TelegramMediaAction.swift",
         "    case let .messageActionGramTransfer(messageActionGramTransferData):\n",
         "    case let .messageActionSgStarsTransfer(data):\n"

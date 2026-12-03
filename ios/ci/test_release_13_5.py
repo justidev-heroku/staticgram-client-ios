@@ -134,6 +134,20 @@ def test_star_transfer_service_receipt_is_in_telegram_schema(source):
     assert "data.transactionId" in action
 
 
+def test_message_action_switches_cover_the_tl_schema(source):
+    schema = (source / "submodules/TelegramApi/swift_scheme.tl").read_text()
+    actions = set(re.findall(r"^(messageAction\w+)#\w+[^\n]* = MessageAction;$", schema, re.M))
+    assert "messageActionSgStarsTransfer" in actions
+
+    utils = source / "submodules/TelegramCore/Sources/ApiUtils"
+    store = (utils / "StoreMessage_Telegram.swift").read_text()
+    peer_ids = store.split("func apiMessagePeerIds(", 1)[1].split("func apiEphemeralMessagePeerIds(", 1)[0]
+    peer_switch = peer_ids.split("switch action {", 1)[1]
+    for code in (peer_switch, (utils / "TelegramMediaAction.swift").read_text()):
+        handlers = set(re.findall(r"\.(messageAction\w+)\b", code))
+        assert handlers == actions
+
+
 def test_money_menu_opens_custodial_collectibles_and_domains(source):
     root = source / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources"
     money = (root / "StaticGramMoneyController.swift").read_text()
