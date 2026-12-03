@@ -59,9 +59,13 @@ def test_banner_upload_uses_engine_and_passes_upstream_postbox_check(source):
 def test_profile_banner_preserves_peer_label_without_redeclaring_parameter(source):
     profile = source / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources"
     code = (profile / "PeerInfoHeaderNode.swift").read_text()
-    assert "presentationData: PresentationData, peer originalPeer: EnginePeer?, cachedData:" in code
-    assert "originalPeer?.effectiveProfileColor" in code
-    assert "sgBannerHeaderPeer(originalPeer, hasBanner: sgBanner != nil)" in code
+    header_update = code.split("    func update(width: CGFloat, containerHeight: CGFloat, containerInset: CGFloat,", 1)[1]
+    header_update = header_update.split("\n    }", 1)[0]
+    assert "presentationData: PresentationData, peer originalPeer: EnginePeer?, cachedData:" in header_update
+    assert "originalPeer?.effectiveProfileColor" in header_update
+    assert re.findall(r"^ {8}(?:let|var) peer\b.*$", header_update, re.M) == [
+        "        var peer = sgBannerHeaderPeer(originalPeer, hasBanner: sgBanner != nil)",
+    ]
 
 
 def test_profile_frame_picker_uses_modern_insets_and_a_unique_selector(source):

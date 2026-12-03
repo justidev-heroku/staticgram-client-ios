@@ -1023,8 +1023,10 @@ insert_after_re(PIH,
                 "        // StaticGram: profile banner (4s); the real colors tint its scrim\n"
                 "        let sgBanner: SGProfileBanner? = originalPeer.flatMap { sgProfileBanner($0.id) }\n"
                 "        let sgRealProfileColor = originalPeer?.effectiveProfileColor\n"
-                "        let sgRealEmojiStatus = originalPeer?.emojiStatus\n"
-                "        let peer: EnginePeer? = sgBannerHeaderPeer(originalPeer, hasBanner: sgBanner != nil)\n")
+                "        let sgRealEmojiStatus = originalPeer?.emojiStatus\n")
+replace(PIH,
+        "        var peer = peer\n",
+        "        var peer = sgBannerHeaderPeer(originalPeer, hasBanner: sgBanner != nil)\n")
 replace(PIH,
         "        if let profileGiftsContext, let peer {\n",
         "        if let sgBanner, !state.isEditing, let backgroundCoverView = self.backgroundCover.view {\n"
