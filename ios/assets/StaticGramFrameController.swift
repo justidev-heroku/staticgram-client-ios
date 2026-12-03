@@ -109,10 +109,20 @@ private final class SGFrameController: UIViewController {
             strip.heightAnchor.constraint(greaterThanOrEqualToConstant: 48)
         ])
         for (index, style) in Self.styles.enumerated() {
-            let button = self.makeButton(self.ru ? style.russian : style.name)
+            let button = UIButton(type: .system)
+            let title = self.ru ? style.russian : style.name
+            self.styleButton(button, title: title)
+            var configuration = UIButton.Configuration.plain()
+            configuration.title = title
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)
+            configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+                var attributes = attributes
+                attributes.font = .preferredFont(forTextStyle: .headline)
+                return attributes
+            }
+            button.configuration = configuration
             button.tag = index
-            button.contentEdgeInsets = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
-            button.addTarget(self, action: #selector(self.select(_:)), for: .touchUpInside)
+            button.addTarget(self, action: #selector(self.selectFrameStyle(_:)), for: .touchUpInside)
             self.selectionRow.addArrangedSubview(button)
         }
         self.styleButton(self.options, title: self.ru ? "Настроить рамку" : "Customize Frame")
@@ -223,7 +233,7 @@ private final class SGFrameController: UIViewController {
         })
     }
 
-    @objc private func select(_ button: UIButton) {
+    @objc private func selectFrameStyle(_ button: UIButton) {
         self.selectedStyle = Self.styles[button.tag].id
         self.refresh()
     }

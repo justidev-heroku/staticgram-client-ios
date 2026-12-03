@@ -214,11 +214,11 @@ public func staticGramMoneyController(context: AccountContext) -> ViewController
             }
             let amountText = currency == .gram ? "\(sgFormatGram(amount)) GRAM" : "\(amount) ⭐️"
             Queue.mainQueue().after(0.35, {
-                presentImpl?(promptController(context: context, text: sgT(ru, "Комментарий (необязательно)", "Comment (optional)"), subtitle: amountText, value: nil, characterLimit: sgMaxMoneyComment, displayCharacterLimit: true, apply: { comment in
-                    guard let comment else {
+                presentImpl?(promptController(context: context, text: sgT(ru, "Комментарий (необязательно)", "Comment (optional)"), subtitle: amountText, value: nil, characterLimit: sgMaxMoneyComment, displayCharacterLimit: true, apply: { rawComment in
+                    guard let rawComment else {
                         return
                     }
-                    let comment = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let comment = rawComment.trimmingCharacters(in: .whitespacesAndNewlines)
                     let text = sgT(ru, "Отправить \(amountText) → \(recipient)?", "Send \(amountText) to \(recipient)?") + (comment.isEmpty ? "" : "\n«\(comment)»")
                     Queue.mainQueue().after(0.35, {
                         presentImpl?(textAlertController(context: context, title: sgT(ru, "Подтверждение", "Confirm"), text: text, actions: [

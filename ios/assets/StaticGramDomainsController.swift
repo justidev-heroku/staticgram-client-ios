@@ -214,7 +214,8 @@ private final class SGDomainsController: UITableViewController {
             }
             alert.addAction(UIAlertAction(title: self.tr("Изменить адрес", "Change Wallet Address"), style: .default) { [weak self] _ in
                 guard let self else { return }
-                self.prompt(title: self.tr("Адрес кошелька", "Wallet Address"), placeholder: domain.owner, initial: domain.wallet == domain.owner ? nil : domain.wallet) { text in
+                self.prompt(title: self.tr("Адрес кошелька", "Wallet Address"), placeholder: domain.owner, initial: domain.wallet == domain.owner ? nil : domain.wallet) { [weak self] text in
+                    guard let self else { return }
                     let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     self.run(self.domains.setWallet(domain.name, address: address.isEmpty ? nil : address)) { [weak self] _ in self?.reload() }
                 }

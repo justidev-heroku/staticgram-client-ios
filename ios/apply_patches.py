@@ -1015,13 +1015,16 @@ def insert_after_re(rel, pattern, block, count=1):
     print(f"[patch] {rel}: ok ({n})")
 
 
+replace(PIH,
+        "paneContainerY: CGFloat, presentationData: PresentationData, peer: EnginePeer?, cachedData:",
+        "paneContainerY: CGFloat, presentationData: PresentationData, peer originalPeer: EnginePeer?, cachedData:")
 insert_after_re(PIH,
                 r"    func update\(width: CGFloat, containerHeight: CGFloat, containerInset: CGFloat,[^\n]*-> CGFloat \{\n",
                 "        // StaticGram: profile banner (4s); the real colors tint its scrim\n"
-                "        let sgBanner: SGProfileBanner? = peer.flatMap { sgProfileBanner($0.id) }\n"
-                "        let sgRealProfileColor = peer?.effectiveProfileColor\n"
-                "        let sgRealEmojiStatus = peer?.emojiStatus\n"
-                "        let peer: EnginePeer? = sgBannerHeaderPeer(peer, hasBanner: sgBanner != nil)\n")
+                "        let sgBanner: SGProfileBanner? = originalPeer.flatMap { sgProfileBanner($0.id) }\n"
+                "        let sgRealProfileColor = originalPeer?.effectiveProfileColor\n"
+                "        let sgRealEmojiStatus = originalPeer?.emojiStatus\n"
+                "        let peer: EnginePeer? = sgBannerHeaderPeer(originalPeer, hasBanner: sgBanner != nil)\n")
 replace(PIH,
         "        if let profileGiftsContext, let peer {\n",
         "        if let sgBanner, !state.isEditing, let backgroundCoverView = self.backgroundCover.view {\n"

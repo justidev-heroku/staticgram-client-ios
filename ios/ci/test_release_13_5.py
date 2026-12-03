@@ -56,6 +56,39 @@ def test_banner_upload_uses_engine_and_passes_upstream_postbox_check(source):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_profile_banner_preserves_peer_label_without_redeclaring_parameter(source):
+    profile = source / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources"
+    code = (profile / "PeerInfoHeaderNode.swift").read_text()
+    assert "presentationData: PresentationData, peer originalPeer: EnginePeer?, cachedData:" in code
+    assert "originalPeer?.effectiveProfileColor" in code
+    assert "sgBannerHeaderPeer(originalPeer, hasBanner: sgBanner != nil)" in code
+
+
+def test_profile_frame_picker_uses_modern_insets_and_a_unique_selector(source):
+    profile = source / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources"
+    code = (profile / "StaticGramFrameController.swift").read_text()
+    assert "configuration.contentInsets = NSDirectionalEdgeInsets(" in code
+    assert "contentEdgeInsets" not in code
+    assert "#selector(self.selectFrameStyle(_:))" in code
+    assert "@objc private func selectFrameStyle(_ button: UIButton)" in code
+    assert "@objc private func select(" not in code
+
+
+def test_profile_wallet_address_prompt_keeps_nested_weak_capture(source):
+    profile = source / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources"
+    code = (profile / "StaticGramDomainsController.swift").read_text()
+    assert re.search(r'domain\.owner \? nil : domain\.wallet\) \{ \[weak self\] text in\s+guard let self else', code)
+    assert re.search(r'domains\.setWallet[^\n]+\{ \[weak self\] _ in self\?\.reload\(\)', code)
+
+
+def test_transfer_comment_is_trimmed_for_confirmation_and_submission(source):
+    profile = source / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources"
+    code = (profile / "StaticGramMoneyController.swift").read_text()
+    assert re.search(r'apply: \{ rawComment in\s+guard let rawComment else', code)
+    assert "let comment = rawComment.trimmingCharacters(in: .whitespacesAndNewlines)" in code
+    assert "perform(amount, comment)" in code
+
+
 def test_gram_topup_does_not_depend_on_withdrawable_revenue(source):
     screen = source / "submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources/StarsTransactionsScreen.swift"
     code = screen.read_text()
