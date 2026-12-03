@@ -844,7 +844,7 @@ shutil.copyfile(os.path.join(PATCHES, "assets/StaticGramLaunchSplash.swift"),
 replace(APPD,
         "        self.window?.makeKeyAndVisible()\n",
         "        self.window?.makeKeyAndVisible()\n"
-        "        sgShowLaunchSplash(window: self.window, application: application) // StaticGram: animated logo, see 4p\n")
+        "        sgShowLaunchSplash(window: self.window, application: UIApplication.shared) // StaticGram: animated logo, see 4p\n")
 print("[patch] launch splash: SGSplashDark/SGSplashLight.tgs + StaticGramLaunchSplash.swift")
 
 # ---------------------------------------------------------------- 4q. exteraStatic badges (Android parity)

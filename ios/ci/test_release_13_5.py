@@ -288,3 +288,14 @@ def test_money_privacy_serializes_and_loads_full_server_rules(source):
     assert "inputPrivacyValueAllowUsers" in shared and "inputPrivacyValueDisallowUsers" in shared
     assert "inputPrivacyValueAllowChatParticipants" in shared and "inputPrivacyValueDisallowChatParticipants" in shared
     assert "rule.serialize(buffer, true)" in api
+
+
+def test_launch_splash_uses_shared_application_in_scene_attachment(source):
+    delegate = (source / "submodules/TelegramUI/Sources/AppDelegate.swift").read_text()
+    attach = delegate.split("func attach(scene: UIWindowScene, connectionOptions: UIScene.ConnectionOptions) {", 1)[1]
+    attach = attach.split("\n    }", 1)[0]
+    assert re.search(
+        r"self\.window\?\.makeKeyAndVisible\(\)\s+"
+        r"sgShowLaunchSplash\(window: self\.window, application: UIApplication\.shared\)",
+        attach,
+    )
