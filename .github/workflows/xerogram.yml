@@ -1,0 +1,109 @@
+name: XeroGram iOS
+on:
+  push:
+    branches: [xerogram-ios]
+    paths: ['ios/**', 'tests/**', '.github/workflows/xerogram.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xerogram-ios
+  cancel-in-progress: false
+env:
+  UPSTREAM: 24638bc69bd083981b178dd1e7f921eebbf7fc46
+  LANG: en_US.UTF-8
+  LC_ALL: en_US.UTF-8
+jobs:
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: overlay
+          persist-credentials: false
+      - name: Select Xcode and validate Swift
+        run: |
+          set -euo pipefail
+          for app in /Applications/Xcode_27.1*.app /Applications/Xcode.app; do
+            if [[ -d "$app" ]]; then export DEVELOPER_DIR="$app/Contents/Developer"; break; fi
+          done
+          xcodebuild -version | grep -E '^Xcode 27\.1([. ]|$)'
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          version=$(xcodebuild -version | tail -1 | awk '{print $NF}')
+          echo "CACHE_BASE=xg-v1-$RUNNER_ARCH-$version-$UPSTREAM-" >> "$GITHUB_ENV"
+          cd overlay
+          xcrun swiftc -frontend -parse ios/ui/*.swift ios/core/*.swift ios/api/*.swift ios/assets/*.swift
+          xcrun swiftc ios/assets/XGDiagnostic.swift ios/ui/XGInput.swift ios/ci/CrashTest.swift -o "$RUNNER_TEMP/verify"
+          "$RUNNER_TEMP/verify"
+      - name: Prepare pinned Telegram-iOS sources
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch release-13.2 https://github.com/TelegramMessenger/Telegram-iOS.git tg
+          cd tg
+          test "$(git rev-parse HEAD)" = "$UPSTREAM"
+          git submodule update --init --recursive --depth 1 --jobs 6 || git submodule update --init --recursive --jobs 6
+          cd ..
+          python3 overlay/ios/apply.py tg
+          cd tg
+          git diff --name-only -z -- '*.swift' | xargs -0 xcrun swiftc -frontend -parse
+          cd ..
+          python3 overlay/ios/ci/configure.py tg
+          cd tg
+          python3 build-system/Make/ImportCertificates.py --path "$PWD/build-input/signing/certs"
+          df -h /
+      - name: Restore Bazel cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/xerogram-bazel-cache
+          key: ${{ env.CACHE_BASE }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ env.CACHE_BASE }}
+      - name: Build arm64
+        id: compile
+        run: |
+          cd tg
+          python3 -u build-system/Make/Make.py \
+            --cacheDir="$HOME/xerogram-bazel-cache" \
+            --overrideXcodeVersion \
+            build \
+            --configurationPath="$PWD/build-input/config.json" \
+            --codesigningInformationPath="$PWD/build-input/signing" \
+            --buildNumber=$((41000 + GITHUB_RUN_NUMBER)) \
+            --configuration=release_arm64 \
+            --outputBuildArtifactsPath="$PWD/build/artifacts"
+      - name: Limit cache to 8 GiB
+        if: ${{ !cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') }}
+        id: trim
+        run: python3 overlay/ios/ci/trim_cache.py
+      - name: Save Bazel cache
+        if: ${{ !cancelled() && steps.trim.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/xerogram-bazel-cache
+          key: ${{ env.CACHE_BASE }}${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          mkdir package
+          cd package
+          unzip -q ../tg/build/artifacts/Telegram.ipa
+          app=Payload/XeroGram.app
+          mv Payload/Telegram.app "$app"
+          test -f "$app/XeroGram"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = me.xerogram.ios
+          test "$(plutil -extract CFBundleExecutable raw "$app/Info.plist")" = XeroGram
+          plutil -extract CFBundleURLTypes json -o - "$app/Info.plist" | grep '"xg"'
+          rm -rf "$app/PlugIns" "$app/Watch" "$app/Extensions"
+          if codesign -d "$app" 2>/dev/null; then codesign --remove-signature "$app"; fi
+          rm -rf "$app/_CodeSignature" "$app/embedded.mobileprovision"
+          zip -qry "../XeroGram-13.2-$GITHUB_RUN_NUMBER.ipa" Payload
+          cd ..
+          shasum -a 256 XeroGram-*.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XeroGram-iOS
+          path: XeroGram-*.ipa
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0

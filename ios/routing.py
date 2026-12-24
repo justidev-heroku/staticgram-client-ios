@@ -23,3 +23,4 @@ sub(menu, r'                    case \.money:\n.*?(?=                    case \.
 ''')
 chat = "submodules/TelegramUI/Sources/ChatController.swift"
 replace(chat, "guard WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {\n                                self.present(UndoOverlayController", 'guard transactionId.hasPrefix("d:") || WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {\n                                self.present(UndoOverlayController')
+replace("submodules/TextFormat/Sources/GenerateTextEntities.swift", 'if url.scheme != "tg" {', 'if url.scheme != "tg" && url.scheme?.lowercased() != "xg" {')

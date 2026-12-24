@@ -17,3 +17,4 @@ sub(review, r'        let controller = textAlertController\(sharedContext: conte
             TextAlertAction(type: .defaultAction, title: ru ? "Посмотреть" : "View", action: { actions.view(pending[0]) }),
             TextAlertAction(type: .defaultAction, title: ru ? "Поделиться" : "Share", action: { actions.share(pending[0]) })
         ])''')
+replace(review, "    let isInternalBuild = BuildConfig(baseAppBundleId: sharedContext.applicationBindings.appBundleId).isInternalBuild\n", "")
