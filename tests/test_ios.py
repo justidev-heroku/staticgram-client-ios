@@ -1,0 +1,141 @@
+"""Integration checks against a fresh Telegram-iOS tree, without running the app."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from ios.ci import configure, trim_cache
+
+WORKFLOW = (ROOT / ".github/workflows/xerogram.yml").read_text()
+
+
+@pytest.fixture(scope="session")
+def patched(tmp_path_factory):
+    source = Path(os.environ.get("TELEGRAM_SOURCE", ROOT / ".local/tg"))
+    if not (source / "versions.json").is_file():
+        pytest.skip("Set TELEGRAM_SOURCE to a clean Telegram-iOS release-13.2 tree")
+    target = tmp_path_factory.mktemp("xg") / "ios"
+    shutil.copytree(source, target, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+    subprocess.run([sys.executable, ROOT / "ios/apply.py", target], check=True, timeout=180)
+    return target
+
+
+def test_cache_safety(tmp_path):
+    root = tmp_path / "cache"
+    root.mkdir()
+    target = tmp_path / "other"
+    target.write_bytes(b"untouched")
+    (root / "link").symlink_to(target)
+    (root / "outside").symlink_to(tmp_path, target_is_directory=True)
+    for t, name in enumerate(["old", "new"]):
+        (root / name).write_bytes(b"123")
+        os.utime(root / name, (t+1, t+1))
+    assert trim_cache.trim(root, 3) == 3
+    assert (root / "new").exists() and not (root / "old").exists()
+    assert trim_cache.trim(root, 0) == 0
+    assert target.read_bytes() == b"untouched"
+    with pytest.raises(ValueError):
+        trim_cache.trim(root / "outside", 42)
+    with pytest.raises(ValueError):
+        trim_cache.trim(root, -1)
+
+
+@pytest.mark.parametrize("text", ["", "ы" * 80000, '<a href="xg://card?id=42">', '"; exit 1; #'], ids=["empty", "large-unicode", "html", "shell"])
+def test_bad_version_fails_before_writes(tmp_path, text):
+    config = tmp_path / "versions.json"
+    config.write_text(json.dumps({"app": text}))
+    result = subprocess.run([sys.executable, ROOT / "ios/apply.py", tmp_path], capture_output=True, timeout=5)
+    assert result.returncode and list(tmp_path.iterdir()) == [config]
+
+
+def test_profile_tool_failure(tmp_path, monkeypatch):
+    def fail(*args, **kwargs):
+        raise subprocess.CalledProcessError(-9, "openssl")
+    monkeypatch.setattr(subprocess, "check_output", fail)
+    with pytest.raises(subprocess.CalledProcessError):
+        configure.decoded(tmp_path / "bad")
+
+
+def test_profiles(patched):
+    configure.configure(patched)
+    out = patched / "build-input"
+    config = json.loads((out / 'config.json').read_text())
+    assert config["app_specific_url_scheme"] == 'xg'
+    assert config['bundle_id'] == 'me.xerogram.ios'
+    assert not list(out.rglob("*.pem"))
+    for source in (out / 'signing/profiles').glob("*.mobileprovision"):
+        ent = configure.decoded(source)["Entitlements"]
+        assert ent["application-identifier"].startswith(config['team_id'] + '.me.xerogram.ios')
+
+
+def test_actions():
+    wf = yaml.safe_load(WORKFLOW)
+    event = wf.get('on', wf.get(True))
+    assert event['push']['branches'] == ['xerogram-ios']
+    assert wf['permissions'] == {'contents': 'read'}
+    steps = wf['jobs']['ios']['steps']
+    restore, save = [s for s in steps if 'actions/cache/' in s.get('uses', '')]
+    assert restore['with']['path'] == save['with']['path'] == '~/xerogram-bazel-cache'
+    assert restore['with']['key'] == save['with']['key']
+    assert 'restore-keys' in restore['with'] and 'github.run_attempt' in save['with']['key']
+    assert 'gh cache delete' not in WORKFLOW
+    for step in steps:
+        if 'run' in step:
+            subprocess.run(['bash','-n'], input=step['run'], text=True, check=True)
+
+
+def test_native_actions_and_persistence(patched):
+    src = patched / 'submodules'
+    assert (src / 'TelegramApi/swift_scheme.tl').read_text().count("messageActionSgStarsTransfer#ff0e4d1d") == 1
+    storage = (src / 'TelegramCore/Sources/SyncCore/SyncCore_TelegramMediaAction.swift').read_text()
+    for field in ('Amount', 'Outgoing', 'Id', 'Comment'):
+        assert storage.count('forKey: "sgStarsReceipt' + field + '"') == 1
+        assert 'ForKey("sgStarsReceipt' + field + '"' in storage
+    chat = src / 'TelegramUI/Components/Chat'
+    bubble = (chat/'ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift').read_text()
+    assert bubble.count('.xgTransferCard') == 2
+    node = (chat/'ChatMessageTransferBubbleContentNode/Sources/ChatMessageTransferBubbleContentNode.swift').read_text()
+    assert "starsReceipt.map { !$0.outgoing }" in node and "starsCard ? String(amount)" in node
+    assert "xgGoldImage" in node and 'Wallet/CardChatGradient' in node
+    assert 'xeroGramStarsReceiptController(' in (src/'TelegramUI/Sources/ChatController.swift').read_text()
+
+
+def test_routing_and_boundaries(patched):
+    ui = patched/'submodules/TelegramUI'
+    assert '<string>xg</string>' in (patched/'Telegram/BUILD').read_text()
+    assert 'xgRouteLink(' in (ui/'Sources/OpenUrl.swift').read_text()
+    assert 'XGSendController(' in (ui/'Sources/ChatControllerOpenAttachmentMenu.swift').read_text()
+    settings = (ui/'Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift').read_text()
+    assert 'interaction.openSettings(.ton)' not in settings
+    assert 'interaction.openSettings(.wallet)' in settings
+    assert 'Настройки XeroGram' not in settings
+    host = (ui/'Sources/XGWalletHost.swift').read_text()
+    assert 'if !isPreview, let balance = personal[currency]' in host
+    assert 'own && purchased' in host
+    send = (ui/'Sources/XGSendController.swift').read_text()
+    assert send.count('requestKey: key') == 3
+    assert 'draft == payment' in send and 'keys[draft] ?? UUID()' in send
+    assert 'value <= balance' in send and 'guard !busy' in send
+    assert 'sgMoneySend' not in (ui/'Sources/OpenUrl.swift').read_text()
+
+
+def test_crash_privacy(patched):
+    src = patched / 'submodules'
+    collector = (src / 'CrashReporting/Sources/CrashReportCollector.swift').read_text()
+    prompt = (src / 'DebugSettingsUI/Sources/CrashReportsController.swift').read_text()
+    assert 'xgDiagnostic(diagnostic.jsonRepresentation())' in collector
+    assert 'guard active && !locked' in prompt
+    assert 'actions.share(pending[0])' in prompt and 'Send to Telegram Team' not in prompt
+
+
+def test_overlay_modules(patched):
+    for group, module in [('api','TelegramApi'), ('core','TelegramCore'), ('ui','TelegramUI')]:
+        for source in (ROOT / 'ios' / group).glob('*.swift'):
+            assert (patched/'submodules'/module/'Sources'/source.name).read_bytes() == source.read_bytes()
