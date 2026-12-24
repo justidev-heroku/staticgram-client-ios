@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -63,6 +64,19 @@ def test_profile_tool_failure(tmp_path, monkeypatch):
         configure.decoded(tmp_path / "bad")
 
 
+@pytest.mark.parametrize("start,end", [
+    (-1, -1), (-1, 0), (1, 86400), (0, 21600), (None, 86400), (0, None),
+    (0, ""), (0, "ы" * 80000), (0, "<date>2099</date>"),
+], ids=["expired", "expires-now", "future", "deadline", "missing-start",
+        "missing-end", "empty", "large-unicode", "xml"])
+def test_invalid_profile_dates(start, end):
+    now = datetime(2028, 2, 29, 22)
+    profile = {key: now + timedelta(seconds=v) if isinstance(v, int) else v
+               for key, v in (("CreationDate", start), ("ExpirationDate", end)) if v is not None}
+    with pytest.raises(ValueError, match="profile"):
+        configure.validate_dates(profile, now)
+
+
 def test_profiles(patched):
     configure.configure(patched)
     out = patched / "build-input"
@@ -70,9 +84,30 @@ def test_profiles(patched):
     assert config["app_specific_url_scheme"] == 'xg'
     assert config['bundle_id'] == 'me.xerogram.ios'
     assert not list(out.rglob("*.pem"))
-    for source in (out / 'signing/profiles').glob("*.mobileprovision"):
-        ent = configure.decoded(source)["Entitlements"]
+    profiles = list((out / 'signing/profiles').glob("*.mobileprovision"))
+    assert len(profiles) == 9
+    now = configure.utc_now()
+    for source in profiles:
+        profile = configure.decoded(source)
+        assert profile["CreationDate"] <= now < now + timedelta(hours=6) < profile["ExpirationDate"]
+        assert profile["ExpirationDate"] - profile["CreationDate"] == timedelta(days=profile["TimeToLive"])
+        ent = profile["Entitlements"]
         assert ent["application-identifier"].startswith(config['team_id'] + '.me.xerogram.ios')
+
+
+def test_reject_expired_signed_output(patched, monkeypatch):
+    decode = configure.decoded
+
+    def stale_output(path):
+        profile = decode(path)
+        if "build-input" in path.parts:
+            profile["ExpirationDate"] = datetime(2026, 10, 30)
+        return profile
+
+    monkeypatch.setattr(configure, "utc_now", lambda: datetime(2026, 12, 24))
+    monkeypatch.setattr(configure, "decoded", stale_output)
+    with pytest.raises(ValueError, match="build window"):
+        configure.configure(patched)
 
 
 def test_actions():
