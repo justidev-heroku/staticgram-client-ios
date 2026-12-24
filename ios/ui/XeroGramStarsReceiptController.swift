@@ -48,7 +48,7 @@ func xeroGramStarsReceiptController(context: AccountContext, receipt: SGStarsTra
     |> map { presentation -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let ru = presentation.strings.baseLanguageCode.hasPrefix("ru")
         let title = ru ? "Чек перевода звёзд" : "Stars Transfer Receipt"
-        let amount = receipt.amount.formatted() + " ★"
+        let amount = String(receipt.amount) + " ★"
         var entries: [SGStarsReceiptEntry] = [
             .amount(amount),
             .detail(1, ru ? "Операция" : "Transfer", receipt.outgoing ? (ru ? "Отправлено" : "Sent") : (ru ? "Получено" : "Received"))
