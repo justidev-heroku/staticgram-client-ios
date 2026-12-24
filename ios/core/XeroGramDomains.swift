@@ -87,11 +87,12 @@ public final class SGDomains {
 
     public func search(_ name: String) -> Signal<SGDomainSearchResult, SGMoneyError> { return self.request(sgApiCheckDomain(name)) |> map(SGDomainSearchResult.init) }
     public func owned() -> Signal<[SGDomainRecord], SGMoneyError> { return self.request(sgApiMyDomains()) |> map { $0.map(SGDomainRecord.init) } }
-    public func market(offset: Int32, ownOnly: Bool) -> Signal<SGDomainSaleMarket, SGMoneyError> { return self.request(sgApiDomainMarket(offset: offset, ownOnly: ownOnly)) |> map(SGDomainSaleMarket.init) }
+    public func market(offset: Int32, ownOnly: Bool, sort: String = "date") -> Signal<SGDomainSaleMarket, SGMoneyError> { return self.request(sgApiDomainMarket(offset: offset, ownOnly: ownOnly, sort: sort)) |> map(SGDomainSaleMarket.init) }
     public func buy(_ name: String, price: Int64, listed: Bool, requestKey: String) -> Signal<SGDomainRecord, SGMoneyError> { return self.request(sgApiBuyDomain(name, price: price, listed: listed, requestKey: requestKey)) |> map(SGDomainRecord.init) }
     public func list(_ name: String, price: Int64) -> Signal<SGDomainSaleListing, SGMoneyError> { return self.request(sgApiListDomain(name, price: price)) |> map(SGDomainSaleListing.init) }
     public func cancel(_ name: String) -> Signal<Bool, SGMoneyError> { return self.request(sgApiCancelDomainSale(name)) }
     public func makePrimary(_ name: String) -> Signal<Bool, SGMoneyError> { return self.request(sgApiSetPrimaryDomain(name)) }
     public func setWallet(_ name: String, address: String?) -> Signal<SGDomainRecord, SGMoneyError> { return self.request(sgApiSetDomainWallet(name, address: address)) |> map(SGDomainRecord.init) }
+    public func primaryDomain(address: String) -> Signal<String, SGMoneyError> { return self.request(sgApiPrimaryDomain(address: address)) }
     public func resolve(_ name: String) -> Signal<String, SGMoneyError> { return self.request(sgApiResolveDomain(name)) }
 }

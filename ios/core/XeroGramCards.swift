@@ -34,6 +34,12 @@ public struct SGWalletCard: Equatable {
     public var background: StarGift.UniqueGift?
     public var stickers: [SGWalletCardSticker]
     public let balance: Int64
+    public init(kind: SGWalletCardKind, background: StarGift.UniqueGift? = nil, stickers: [SGWalletCardSticker] = [], balance: Int64) {
+        self.kind = kind
+        self.background = background
+        self.stickers = stickers
+        self.balance = balance
+    }
 }
 
 public struct SGWalletCards: Equatable {
@@ -55,6 +61,7 @@ private func sgWalletCard(_ card: SGApiWalletCard) -> SGWalletCard? {
     }
     guard let kind = SGWalletCardKind(rawValue: card.kind) else { return nil }
     let stickers = card.stickers.compactMap { sticker -> SGWalletCardSticker? in
+        guard sticker.x.isFinite, sticker.y.isFinite, sticker.rotation.isFinite, sticker.scale.isFinite else { return nil }
         let media: SGWalletCardSticker.Media
         if let gift = uniqueGift(sticker.gift) {
             media = .gift(gift)
@@ -89,7 +96,7 @@ public func sgSaveWalletCard(account: Account, card: SGWalletCard) -> Signal<SGW
     var stickers: [SGApiInputCardSticker] = []
     for sticker in card.stickers {
         guard (0 ... 1).contains(sticker.x), (0 ... 1).contains(sticker.y),
-              (0.05 ... 1).contains(sticker.scale), (-180 ... 180).contains(sticker.rotation) else { return .fail(.parse) }
+              (0.05 ... 0.6).contains(sticker.scale), (-180 ... 180).contains(sticker.rotation) else { return .fail(.parse) }
         let media: SGApiInputCardSticker.Media
         switch sticker.media {
         case let .gift(gift):

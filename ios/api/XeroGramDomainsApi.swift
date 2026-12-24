@@ -97,12 +97,12 @@ public func sgApiMyDomains() -> (FunctionDescription, Buffer, DeserializeFunctio
     })
 }
 
-public func sgApiDomainMarket(offset: Int32, ownOnly: Bool) -> (FunctionDescription, Buffer, DeserializeFunctionResponse<SGDomainMarket>) {
+public func sgApiDomainMarket(offset: Int32, ownOnly: Bool, sort: String) -> (FunctionDescription, Buffer, DeserializeFunctionResponse<SGDomainMarket>) {
     return sgDnsRequest(ownOnly ? "getMyListings" : "getListings", ownOnly ? 0xecf0d678 : 0xb4961c29, encode: { buffer in
         if !ownOnly {
             buffer.appendInt32(offset)
             buffer.appendInt32(50)
-            serializeString("newest", buffer: buffer, boxed: false)
+            serializeString(sort, buffer: buffer, boxed: false)
         }
     }, decode: { reader in
         guard reader.readInt32() == 0x29ecf728, let count = reader.readInt32(),
@@ -150,6 +150,21 @@ public func sgApiSetDomainWallet(_ name: String, address: String?) -> (FunctionD
 public func sgApiResolveDomain(_ name: String) -> (FunctionDescription, Buffer, DeserializeFunctionResponse<String>) {
     return sgDnsRequest("resolve", 0x3465f9a6, encode: { serializeString(name, buffer: $0, boxed: false) }, decode: { reader in
         guard reader.readInt32() == 0x2a6e17ca, parseString(reader) != nil else { return nil }
+        return parseString(reader)
+    })
+}
+
+public func sgApiPrimaryDomain(address: String) -> (FunctionDescription, Buffer, DeserializeFunctionResponse<String>) {
+    return sgDnsRequest("getDomainsForAddresses", 0x6c81e48d, encode: { buffer in
+        buffer.appendInt32(0x1cb5c415)
+        buffer.appendInt32(1)
+        serializeString(address, buffer: buffer, boxed: false)
+    }, decode: { reader in
+        guard reader.readInt32() == Int32(bitPattern: 0xad91fd30),
+              reader.readInt32() == 0x1cb5c415, let count = reader.readInt32() else { return nil }
+        if count == 0 { return "" }
+        guard count == 1, reader.readInt32() == Int32(bitPattern: 0xf8cd4a59),
+              parseString(reader) == address else { return nil }
         return parseString(reader)
     })
 }
