@@ -1,0 +1,246 @@
+"""Apply the XeroGram overlay to a fresh official Telegram-iOS release-13.2 tree."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+
+ROOT = os.path.abspath(sys.argv[1])
+PATCHES = os.path.dirname(os.path.abspath(__file__))
+PORT = 12463
+APP_NAME = "XeroGram"
+assert json.loads((Path(ROOT)/"versions.json").read_text())["app"] == "13.2"
+
+def path(rel):
+    return os.path.join(ROOT, rel)
+
+
+def read(rel):
+    with open(path(rel), encoding="utf-8") as f:
+        return f.read()
+
+
+def write(rel, text):
+    with open(path(rel), "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def replace(rel, old, new, count=1):
+    text = read(rel)
+    found = text.count(old)
+    if found != count:
+        sys.exit(f"[patch] {rel}: expected {count} match(es), found {found}:\n{old[:200]}")
+    write(rel, text.replace(old, new))
+    print(f"[patch] {rel}: ok ({count})")
+
+
+def sub(rel, pattern, new, count=1, flags=re.S):
+    text = read(rel)
+    result, n = re.subn(pattern, lambda _m: new, text, flags=flags)
+    if n != count:
+        sys.exit(f"[patch] {rel}: regex expected {count} match(es), found {n}: {pattern[:120]}")
+    write(rel, result)
+    print(f"[patch] {rel}: regex ok ({n})")
+
+
+
+NET = "submodules/TelegramCore/Sources/Network/Network.swift"
+host = "2.27.42.157"
+seed = ", ".join(f'{i}: ["{host}"]' for i in range(1, 6))
+sub(NET,
+    r"let seedAddressList: \[Int: \[String\]\]\s*\n\s*if testingEnvironment \{.*?\n\s*\}\s*else\s*\{.*?\n\s*\]\s*\n\s*\}",
+    f"// XeroGram: every datacenter lives on our server (isolated XeroGram network)\n            let seedAddressList: [Int: [String]] = [{seed}]")
+replace(NET,
+        "MTDatacenterAddress(ip: $0, port: 443, preferForMedia: false",
+        f"MTDatacenterAddress(ip: $0, port: {PORT}, preferForMedia: false")
+
+sub(NET, r"context\.setDiscoverBackupAddressListSignal\(MTBackupAddressSignals\.fetchBackupIps\([^\n]*\)\)", "let _ = wrappedAdditionalSource")
+replace(NET, "context: context, factory: arguments.networkEngineFactory, settings: networkEngine.settings", "context: context, factory: nil, settings: networkEngine.settings")
+config = "submodules/TelegramCore/Sources/State/ManagedConfigurationUpdates.swift"
+replace(config, "MTDatacenterAddress(ip: ipAddress, port: UInt16(port),", 'MTDatacenterAddress(ip: "' + host + '", port: 12463,')
+replace(config, "let (flags, id, ipAddress, port, secret) =", "let (flags, id, _, _, secret) =")
+# ---------------------------------------------------------------- 2. RSA
+with open(os.path.join(PATCHES, "assets/server_rsa.pub"), encoding="ascii") as f:
+    pem_lines = [l for l in f.read().strip().splitlines() if l.strip()]
+assert pem_lines[0] == "-----BEGIN RSA PUBLIC KEY-----" and pem_lines[-1] == "-----END RSA PUBLIC KEY-----"
+objc_literal = "@" + "\n             ".join('"' + l + ('\\n' if i < len(pem_lines) - 1 else '') + '"'
+                                            for i, l in enumerate(pem_lines))
+sub("submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m",
+    r'@"-----BEGIN RSA PUBLIC KEY-----\\n".*?"-----END RSA PUBLIC KEY-----"',
+    objc_literal, count=2)
+
+# ---------------------------------------------------------------- 3. sideload-friendly startup
+APPD = "submodules/TelegramUI/Sources/AppDelegate.swift"
+replace(APPD,
+        "        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)\n",
+        "        // XeroGram: sideloaded builds (free Apple ID) may have no App Group; fall back to the app container.\n"
+        "        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first.flatMap { url -> URL? in\n"
+        "            let fallback = url.appendingPathComponent(\"XeroGramGroup\", isDirectory: true)\n"
+        "            try? FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true, attributes: nil)\n"
+        "            return fallback\n"
+        "        }\n")
+replace(APPD,
+        "            if #available(iOS 10, *) {\n                INPreferences.requestSiriAuthorization { status in",
+        "            if buildConfig.isSiriEnabled, #available(iOS 10, *) {\n                INPreferences.requestSiriAuthorization { status in")
+
+# ---------------------------------------------------------------- 4. rebrand
+BUILD = "Telegram/BUILD"
+replace(BUILD,
+        "    <key>CFBundleDisplayName</key>\n    <string>Telegram</string>\n    <key>CFBundleIdentifier</key>\n    <string>{telegram_bundle_id}</string>\n    <key>CFBundleName</key>\n    <string>Telegram</string>\n",
+        f"    <key>CFBundleDisplayName</key>\n    <string>{APP_NAME}</string>\n    <key>CFBundleIdentifier</key>\n    <string>{{telegram_bundle_id}}</string>\n    <key>CFBundleName</key>\n    <string>{APP_NAME}</string>\n")
+replace(BUILD,
+        "    <key>CFBundleDisplayName</key>\n    <string>Telegram</string>\n    \"\"\"",
+        f"    <key>CFBundleDisplayName</key>\n    <string>{APP_NAME}</string>\n    \"\"\"")
+
+lproj_dir = path("Telegram/Telegram-iOS")
+for name in sorted(os.listdir(lproj_dir)):
+    strings = os.path.join(lproj_dir, name, "InfoPlist.strings")
+    if name.endswith(".lproj") and os.path.isfile(strings):
+        with open(strings, encoding="utf-8") as f:
+            text = f.read()
+        new = re.sub(r'^"CFBundle(Display)?Name"\s*=.*\n', "", text, flags=re.M)
+        if new != text:
+            with open(strings, "w", encoding="utf-8") as f:
+                f.write(new)
+            print(f"[patch] {name}/InfoPlist.strings: localized app name removed")
+
+# Executable (CFBundleExecutable / process name) = XeroGram: iOS shows it in the status-bar
+# "return to app" pill. Bundle dir/ipa stay Telegram.app/Telegram.ipa (Make.py, ios.yml), bundle id unchanged.
+replace(BUILD,
+        'ios_application(\n    name = "Telegram",\n    bundle_id = "{telegram_bundle_id}".format(\n',
+        f'ios_application(\n    name = "Telegram",\n    executable_name = "{APP_NAME}",\n    bundle_id = "{{telegram_bundle_id}}".format(\n')
+assert read(BUILD).count("executable_name =") == 1, "executable_name: unexpected count"
+
+# App icon: Icon Composer bundle XeroGram.icon (Swiftgram-style): red gradient fill + one white glass glyph.
+# iOS 26 builds system UI (BGContinuedProcessingTask Live Activity pill etc.) from it: colour = fill,
+# symbol = glyph layer, caption = icon name (CFBundleIconName = .icon folder name in rules_apple).
+shutil.rmtree(path("Telegram/Telegram-iOS/Telegram.icon"))
+icon_dir = path(f"Telegram/Telegram-iOS/{APP_NAME}.icon")
+os.makedirs(os.path.join(icon_dir, "Assets"), exist_ok=True)
+shutil.copyfile(os.path.join(PATCHES, "assets/XeroGramLogo.svg"), os.path.join(icon_dir, "Assets/XeroGramLogo.svg"))
+with open(os.path.join(icon_dir, "icon.json"), "w") as f:
+    json.dump({
+        "fill": {
+            "linear-gradient": [
+                "srgb:1.00000,0.39608,0.25098,1.00000",
+                "srgb:0.86275,0.20784,0.13333,1.00000",
+            ],
+            "orientation": {"start": {"x": 0.5, "y": 0}, "stop": {"x": 0.5, "y": 0.7}},
+        },
+        "groups": [{
+            "layers": [{
+                "blend-mode-specializations": [{"value": "normal"}, {"appearance": "dark", "value": "normal"}],
+                "fill-specializations": [{"value": "automatic"}, {"appearance": "dark", "value": "none"}],
+                "glass": True,
+                "image-name": "XeroGramLogo.svg",
+                "name": "XeroGramLogo",
+                "opacity-specializations": [{"value": 1}, {"appearance": "dark", "value": 0.9}],
+            }],
+            "shadow": {"kind": "neutral", "opacity": 0.5},
+            "translucency": {"enabled": True, "value": 0.5},
+        }],
+        "supported-platforms": {"circles": ["watchOS"], "squares": "shared"},
+    }, f, indent=2)
+replace(BUILD, 'composer_icon_folders = ["Telegram"]\n', f'composer_icon_folders = ["{APP_NAME}"]\n')
+print(f"[patch] {APP_NAME}.icon created (Telegram.icon removed)")
+
+# Home-screen quick action icon (template, alpha only): Telegram plane -> XeroGram glyph.
+shutil.copyfile(os.path.join(PATCHES, "assets/ShortcutLogo.pdf"),
+                path("Telegram/Telegram-iOS/Icons.xcassets/Shortcuts/AppIcon.imageset/tlogo_24.pdf"))
+
+# Start screen (RMIntro, OpenGL, page 0): blue "sphere" + white Telegram plane flying in ->
+# XeroGram tile (red gradient rounded square) + white glyph flying in. Textures are loaded via
+# UIImage(named:) from Telegram-iOS/Resources/intro (only CGImage pixels are used, so 3x-res @2x files are fine).
+for fn in ("telegram_sphere@2x.png", "telegram_plane1@2x.png"):
+    dst = path(f"Telegram/Telegram-iOS/Resources/intro/{fn}")
+    assert os.path.isfile(dst), dst
+    shutil.copyfile(os.path.join(PATCHES, "assets/intro", fn), dst)
+INTRO = "submodules/RMIntro/Sources/core/animations.c"
+# glyph rect 92x76pt (aspect of our logo, 0.62 of the 148pt tile like XeroGram.icon); no optical offset (plane-specific)
+replace(INTRO,
+        "    telegram_plane = create_textured_rectangle(CSizeMake(82, 74), telegram_plane_texture);\n"
+        "    telegram_plane.params.anchor=xyzMake(6, -5, 0);\n",
+        "    telegram_plane = create_textured_rectangle(CSizeMake(92, 92), telegram_plane_texture);\n"
+        "    telegram_plane.params.anchor=xyzMake(0, 0, 0);\n")
+replace("Telegram/Telegram-iOS/en.lproj/Localizable.strings",
+        '"Tour.Title1" = "Telegram";\n', f'"Tour.Title1" = "{APP_NAME}";\n')
+print("[patch] intro: XeroGram tile + glyph, title")
+
+def usage_fix(m):
+    return m.group(1) + m.group(2).replace("Telegram", APP_NAME) + m.group(3)
+text = read(BUILD)
+text, n = re.subn(r"(<key>NS\w+UsageDescription</key>\s*<string>)([^<]*)(</string>)", usage_fix, text)
+write(BUILD, text)
+print(f"[patch] Telegram/BUILD: {n} usage descriptions")
+for name in sorted(os.listdir(lproj_dir)):
+    strings = os.path.join(lproj_dir, name, "InfoPlist.strings")
+    if name.endswith(".lproj") and os.path.isfile(strings):
+        with open(strings, encoding="utf-8") as f:
+            text = f.read()
+        new = re.sub(r'^("NS\w+UsageDescription"\s*=\s*")(.*)(";)$',
+                     lambda m: m.group(1) + m.group(2).replace("Telegram", APP_NAME).replace("Телеграм", APP_NAME) + m.group(3),
+                     text, flags=re.M)
+        if new != text:
+            with open(strings, "w", encoding="utf-8") as f:
+                f.write(new)
+
+# Alternate / legacy icon PNGs -> our icon (macOS sips; skipped elsewhere).
+if shutil.which("sips"):
+    import subprocess
+    src_icon = os.path.join(PATCHES, "assets/XeroGramIcon1024.png")  # same look as XeroGram.icon (white glyph on red)
+    icon_count = 0
+    for dirpath, _, files in os.walk(lproj_dir):
+        rel_dir = os.path.relpath(dirpath, lproj_dir)
+        top = rel_dir.split(os.sep)[0]
+        if not (top.endswith(".alticon") or top in ("AppIcons.xcassets", "DefaultAppIcon.xcassets") or rel_dir == "."):
+            continue
+        for fn in files:
+            if not fn.endswith(".png") or (rel_dir == "." and not fn.startswith("IconDefault")):
+                continue
+            fp = os.path.join(dirpath, fn)
+            out = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", fp], capture_output=True, text=True).stdout
+            dims = re.findall(r"pixel(Width|Height): (\d+)", out)
+            if len(dims) != 2:
+                continue
+            w = int(dict(dims)["Width"]); h = int(dict(dims)["Height"])
+            subprocess.run(["sips", "-s", "format", "png", "-z", str(h), str(w), src_icon, "--out", fp], check=True, capture_output=True)
+            icon_count += 1
+    print(f"[patch] alternate/legacy icons replaced: {icon_count}")
+else:
+    print("[patch] sips not found: alternate icons left as is")
+
+# ---------------------------------------------------------------- 4z. 13.x keychain groups on sideloaded builds
+# PasscodeCore (13.x) keeps the app passcode record and the wallet's secret envelopes in the keychain group
+# "group.<bundle id>"; AccountManager opens the accounts database through it at launch. Sideloading can rename
+# or drop the App Group (see 3.), then every such item fails with errSecMissingEntitlement. Not entitled ->
+# the app's own default keychain group (assets/XeroGramKeychainGroup.swift).
+shutil.copyfile(os.path.join(PATCHES, "assets/XeroGramKeychainGroup.swift"),
+                path("submodules/PasscodeCore/Sources/XeroGramKeychainGroup.swift"))
+replace("submodules/PasscodeCore/Sources/Passcode.swift",
+        "        query[kSecAttrAccessGroup as String] = try account.hasPrefix(\"biometric.\") ? self.environment.privateAccessGroup() : self.environment.sharedAccessGroup()\n",
+        "        let sgGroup = try account.hasPrefix(\"biometric.\") ? self.environment.privateAccessGroup() : self.environment.sharedAccessGroup()\n"
+        "        // XeroGram: no App Group entitlement (sideloaded) -> the app's default keychain group, see 4z\n"
+        "        if sgKeychainAccessGroupUsable(sgGroup) {\n"
+        "            query[kSecAttrAccessGroup as String] = sgGroup\n"
+        "        }\n")
+print("[patch] PasscodeCore/XeroGramKeychainGroup.swift added")
+
+# ---------------------------------------------------------------- 5. build flags
+with open(path(".bazelrc"), "a") as f:
+    f.write("\n# XeroGram CI\n"
+            "build --//Telegram:disableExtensions\n"
+            "common:macos --features=-swift.index_while_building\n"
+            "common:macos --features=-swift.use_global_index_store\n")
+print("[patch] .bazelrc: extensions disabled, indexing off")
+
+
+replace(BUILD, "<string>telegram</string>", "<string>xerogram</string>")
+replace(BUILD, "<string>tg</string>", "<string>xg</string>")
+for folder,destination in [('core','TelegramCore'),('api','TelegramApi'),('ui','TelegramUI')]:
+    for file in Path(PATCHES,folder).glob("*.swift"):
+        shutil.copyfile(file, path("submodules/"+destination+"/Sources/"+file.name))
+for feature in ["receipts", "diagnostics", "routing", "profile"]:
+    script = Path(PATCHES, feature + ".py")
+    if script.exists():
+        exec(compile(script.read_text(), str(script), "exec"))
