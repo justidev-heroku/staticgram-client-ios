@@ -142,6 +142,23 @@ def test_native_actions_and_persistence(patched):
     assert 'xeroGramStarsReceiptController(' in (src/'TelegramUI/Sources/ChatController.swift').read_text()
 
 
+def test_profile_balance_buttons(patched):
+    peer = patched / 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen'
+    header = (peer / 'Sources/PeerInfoHeaderNode.swift').read_text()
+    buttons = header.split('let balance = self.walletBalance ?? UIStackView()', 1)[1].split('let balanceSize =', 1)[0]
+    assert 'contentEdgeInsets' not in buttons
+    assert 'UIButton.Configuration.plain()' in buttons
+    assert 'config.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 9, bottom: 2, trailing: 9)' in buttons
+    assert 'UIButton(configuration: config, primaryAction: nil)' in buttons
+    assert 'stars ? .systemOrange : .systemBlue' in buttons and '.alwaysOriginal' in buttons
+    assert 'b.configuration?.baseForegroundColor = balanceTextColor' in buttons
+    assert 'b.titleLabel?.adjustsFontSizeToFitWidth = true' in buttons
+    assert 'b.tag = Int(card.kind.rawValue)' in buttons
+    assert '#selector(self.xgSelectBalance(_:))' in buttons
+    assert 'self.openWallet?(button.tag)' in header
+    assert '"-warnings-as-errors"' in (peer / 'BUILD').read_text()
+
+
 def test_routing_and_boundaries(patched):
     ui = patched/'submodules/TelegramUI'
     assert '<string>xg</string>' in (patched/'Telegram/BUILD').read_text()

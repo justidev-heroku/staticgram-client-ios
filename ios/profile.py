@@ -31,26 +31,33 @@ sub(header,r'        if let currentWalletBalance \{\n            let balance = s
                 self.xgRenderedCards = self.xgCards
                 for view in balance.arrangedSubviews { view.removeFromSuperview() }
                 for card in self.xgCards {
-                    let b = UIButton(type: .custom)
-                    b.tag = Int(card.kind.rawValue)
                     let stars = card.kind == .stars
                     let value = stars ? String(card.balance) : sgFormatGram(card.balance)
-                    let icon = UIImage(systemName: stars ? "star.fill" : "diamond.fill")?.withConfiguration(UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))
-                    b.setImage(icon, for: .normal)
-                    b.tintColor = stars ? .systemOrange : .systemBlue
-                    b.setTitle(" " + value + " ›", for: .normal)
+                    var config = UIButton.Configuration.plain()
+                    config.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 9, bottom: 2, trailing: 9)
+                    config.imagePadding = 3
+                    config.image = UIImage(systemName: stars ? "star.fill" : "diamond.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))?.withTintColor(stars ? .systemOrange : .systemBlue, renderingMode: .alwaysOriginal)
+                    config.title = value + " ›"
+                    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+                        var result = attributes
+                        result.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+                        return result
+                    }
+                    let b = UIButton(configuration: config, primaryAction: nil)
+                    b.tag = Int(card.kind.rawValue)
                     b.accessibilityLabel = value + (stars ? " Stars" : " GRAM")
-                    b.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
                     b.titleLabel?.adjustsFontSizeToFitWidth = true
                     b.titleLabel?.minimumScaleFactor = 0.6
-                    b.contentEdgeInsets = UIEdgeInsets(top: 2, left: 9, bottom: 2, right: 9)
                     b.layer.cornerRadius = 11
                     b.addTarget(self, action: #selector(self.xgSelectBalance(_:)), for: .touchUpInside)
                     balance.addArrangedSubview(b)
                 }
             }
+            let balanceTextColor: UIColor = self.isAvatarExpanded || hasBackground ? .white : presentationData.theme.list.itemPrimaryTextColor
             for case let b as UIButton in balance.arrangedSubviews {
-                b.setTitleColor(self.isAvatarExpanded || hasBackground ? .white : presentationData.theme.list.itemPrimaryTextColor, for: .normal)
+                if b.configuration?.baseForegroundColor != balanceTextColor {
+                    b.configuration?.baseForegroundColor = balanceTextColor
+                }
                 b.backgroundColor = contentButtonBackgroundColor
             }
             let balanceSize = CGSize(width: min(max(1, width - stripLeft - stripRight - 32), balance.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width), height: 22)
