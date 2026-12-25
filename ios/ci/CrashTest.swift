@@ -17,6 +17,8 @@ import Foundation
         precondition(xgFlightID(sender: 4, key: "key", stars: true) == "sgcard:4:key")
         precondition(xgFlightID(sender: 4, key: "key", stars: false) == "d:key")
         precondition(XGLink.parse("xg://card?id=42&kind=1") == .card(42,1))
+        precondition(XGLink.parse("xg://card?id=42&kind=0") == .card(42,0))
+        precondition(XGLink.parse("xg://42") == .account(42))
         precondition(XGLink.parse("https://xerogram.me/card?kind=0&id=42") == .card(42,0))
         precondition(XGLink.parse("xg://user?id=42") == .account(42))
         for bad in ["?id=0&kind=0","?id=1&kind=2","?id=1&id=2&kind=0","?id=-7&kind=1","?id=42&kind=%22%3E","?id=42&kind=1#x","?id=42&kind=1&amount=2"] {

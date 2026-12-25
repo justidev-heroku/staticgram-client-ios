@@ -159,6 +159,29 @@ def test_profile_balance_buttons(patched):
     assert '"-warnings-as-errors"' in (peer / 'BUILD').read_text()
 
 
+def test_profile_v2_link_awaits_before_navigation(patched):
+    modules = patched / 'submodules'
+    account = (modules / 'AccountContext/Sources/AccountContext.swift').read_text()
+    signature = account.split('func makePeerInfoController(', 1)[1].splitlines()[0]
+    assert 'async -> ViewController?' in signature
+    host = (modules / 'TelegramUI/Sources/XGWalletHost.swift').read_text()
+    route = host.split('func xgRouteLink(', 1)[1].split('final class XGGiftIcon', 1)[0]
+    immediate, profile = route.split('Task { @MainActor [weak navigation, weak source] in', 1)
+    assert 'case .invalid: return true' in immediate
+    assert 'guard peer.id == peerId' in immediate
+    assert 'if case let .card(_, rawKind) = link' in immediate
+    assert 'guard let kind = SGWalletCardKind(rawValue: rawKind)' in immediate
+    assert 'XGWalletHost(context: context, collections: false, profile: peer, kind: kind)' in immediate
+    assert immediate.split()[-2:] == ['return', '}']
+    assert 'let presentGlobally = navigation == nil' in immediate
+    assert route.count('makePeerInfoController(') == 1
+    awaited = profile.index('guard let info = await context.sharedContext.makePeerInfoController(')
+    checked = profile.index('navigation.topViewController === source else { return }')
+    assert '!navigation.isBeingDismissed' in profile and '!hadSource || source != nil' in profile
+    assert awaited < checked < profile.index('navigation.pushViewController(info)')
+    assert profile.index('if presentGlobally') < profile.index('presentGlobalController(info, nil)')
+
+
 def test_routing_and_boundaries(patched):
     ui = patched/'submodules/TelegramUI'
     assert '<string>xg</string>' in (patched/'Telegram/BUILD').read_text()
