@@ -55,6 +55,15 @@ jobs:
           cd tg
           python3 build-system/Make/ImportCertificates.py --path "$PWD/build-input/signing/certs"
           df -h /
+      - name: Check crash export against pinned CrashReporting
+        run: |
+          set -euo pipefail
+          cd tg/submodules
+          xcrun swiftc -emit-module -module-name CrashReporting \
+            -emit-module-path "$RUNNER_TEMP/CrashReporting.swiftmodule" \
+            CrashReporting/Sources/CrashReport.swift
+          xcrun swiftc -typecheck -warnings-as-errors -I "$RUNNER_TEMP" \
+            DebugSettingsUI/Sources/XGCrashExport.swift
       - name: Restore Bazel cache
         uses: actions/cache/restore@v4
         with:

@@ -46,3 +46,7 @@
 ### 2026-12-25 · XeroGram iOS
 Сборка №4 остановилась из-за отсутствующего метода exportMetadata. В ios/diagnostics.py подключил XGCrashExport.swift к DebugSettingsUI.
 В архив по запросу пользователя попадают crash.json и build.json. Для второго файла JSONEncoder кодирует только report.metadata.
+
+### 2026-12-25 · XeroGram iOS
+В xerogram.yml добавил компиляцию модуля с оригинальной моделью CrashReport и проверку типов XGCrashExport.swift до сборки arm64.
+В tests/test_ios.py проверил состав архива, встраивание в клиент и порядок шагов CI. На чистых исходниках 13.2.1 прошли все 27 тестов pytest.

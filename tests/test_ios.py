@@ -253,3 +253,27 @@ def test_wallet_paging_and_form(patched):
     assert 'isDropAuth: type.hasPrefix("AUTH_KEY_DROP_")' in interpreter
     assert 'diamond.fill' not in (ui/'XGCardFace.swift').read_text()
     assert 'Деньги' in (modules/'AttachmentUI/Sources/AttachmentPanel.swift').read_text()
+
+
+def test_crash_archive_uses_pinned_metadata(patched):
+    modules = patched / 'submodules'
+    model = 'CrashReporting/Sources/CrashReport.swift'
+    helper = 'DebugSettingsUI/Sources/XGCrashExport.swift'
+    report = (modules / model).read_text()
+    assert 'public let metadata: CrashReportMetadata' in report
+    assert 'public struct CrashReportMetadata: Codable' in report
+    export = (modules / helper).read_text()
+    assert export == (ROOT / 'ios/assets/XGCrashExport.swift').read_text()
+    assert 'try JSONEncoder().encode(report.metadata).write(to: info)' in export
+    assert 'try report.diagnosticJSON.write(to: json)' in export
+    assert 'appendingPathComponent("crash.json")' in export
+    assert 'appendingPathComponent("build.json")' in export
+    assert 'return [json.path, info.path]' in export
+    controller = (modules / 'DebugSettingsUI/Sources/CrashReportsController.swift').read_text()
+    assert 'let files = try xgCrashExportFiles(report, in: directory)' in controller
+    assert 'withFilesAtPaths: files' in controller
+    assert 'exportMetadata(' not in controller + export
+    steps = yaml.safe_load(WORKFLOW)['jobs']['ios']['steps']
+    check = next(s for s in steps if helper in s.get('run', ''))
+    assert model in check['run'] and 'swiftc -typecheck' in check['run']
+    assert steps.index(check) < next(i for i,s in enumerate(steps) if s.get('id') == 'compile')
