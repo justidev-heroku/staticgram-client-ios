@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>XeroGram — Saturn</title>
+<defs>
+<path id="glint" d="M0 -1C.09 -.21 .19 -.12 .85 0C.19 .12 .09 .21 0 1C-.09 .21 -.19 .12 -.85 0C-.19 -.12 -.09 -.21 0 -1Z"/>
+<path id="silhouette" d="M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z"/>
+<clipPath id="tile">
+<rect x="0" y="0" width="1024" height="1024" rx="232" fill="#fff"/>
+</clipPath>
+<filter id="blur26" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="26"/>
+</filter>
+<filter id="blur9" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="9"/>
+</filter>
+<filter id="fuzz" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="2.4"/>
+</filter>
+<filter id="blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="1.17"/>
+</filter>
+<filter id="soft" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="0.61"/>
+</filter>
+<clipPath id="face">
+<path clip-rule="evenodd" fill-rule="evenodd" d="
+    M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z
+    M34 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M56.5 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M46 69Q46 66 50 66T54 69Q50 76 46 69Z"/>
+</clipPath>
+<clipPath id="head">
+<use href="#silhouette" fill="#fff" />
+</clipPath>
+<linearGradient id="base" x1="0" y1="0" x2=".63" y2="1">
+<stop offset="0" stop-color="#161954"/>
+<stop offset="0.5" stop-color="#4b26a4"/>
+<stop offset="1" stop-color="#251c53"/>
+</linearGradient>
+<radialGradient id="bg" cx="0.3" cy="0.35" r="0.8">
+<stop offset="0" stop-color="#372965"/>
+<stop offset="0.5" stop-color="#180f2e"/>
+<stop offset="1" stop-color="#0b0a21"/>
+</radialGradient>
+<linearGradient id="moon" x1=".26" y1=".04" x2=".55" y2="1">
+<stop offset="0" stop-color="#fff8ca"/>
+<stop offset="0.5" stop-color="#e29bec"/>
+<stop offset="1" stop-color="#8676ff"/>
+</linearGradient>
+<linearGradient id="orbit" x1="0" y1=".4" x2="1" y2=".5">
+<stop offset="0" stop-color="#ffe0f4"/>
+<stop offset="0.3333333333333333" stop-color="#f6be70"/>
+<stop offset="0.6666666666666666" stop-color="#ff916d"/>
+<stop offset="1" stop-color="#fff1cb"/>
+</linearGradient>
+<linearGradient id="night" x1="0" y1="0" x2=".7" y2="1">
+<stop offset="0" stop-color="#200e36"/>
+<stop offset="1" stop-color="#180a32"/>
+</linearGradient>
+</defs>
+<g stroke-linecap="round" stroke-linejoin="round">
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<g filter="url(#blur26)" opacity="0.45">
+<g transform="translate(0 26)">
+<g transform="translate(512 512) rotate(-12) scale(.76) translate(-512 -512)">
+<rect width="1024" height="1024" rx="232" fill="#050911" />
+</g>
+</g>
+</g>
+<g filter="url(#blur9)" opacity="0.24300000000000002">
+<g transform="translate(0 10)">
+<g transform="translate(512 512) rotate(-12) scale(.76) translate(-512 -512)">
+<rect width="1024" height="1024" rx="232" fill="#050911" />
+</g>
+</g>
+</g>
+<g transform="translate(512 512) rotate(-12) scale(.76) translate(-512 -512)">
+<g clip-path="url(#tile)">
+<rect width="1024" height="1024" fill="url(#base)"/>
+<circle cx="183" cy="213" r="2" fill="#dcd7ff" />
+<circle cx="562" cy="326" r="3" fill="#dcd7ff" />
+<circle cx="941" cy="665" r="4" fill="#dcd7ff" />
+<circle cx="306" cy="206" r="2" fill="#dcd7ff" />
+<circle cx="685" cy="997" r="3" fill="#dcd7ff" />
+<circle cx="50" cy="990" r="4" fill="#dcd7ff" />
+<circle cx="429" cy="185" r="2" fill="#dcd7ff" />
+<circle cx="808" cy="630" r="3" fill="#dcd7ff" />
+<circle cx="173" cy="277" r="4" fill="#dcd7ff" />
+<circle cx="552" cy="150" r="2" fill="#dcd7ff" />
+<circle cx="931" cy="249" r="3" fill="#dcd7ff" />
+<circle cx="296" cy="574" r="4" fill="#dcd7ff" />
+<circle cx="675" cy="101" r="2" fill="#dcd7ff" />
+<circle cx="40" cy="878" r="3" fill="#dcd7ff" />
+<circle cx="419" cy="857" r="4" fill="#dcd7ff" />
+<circle cx="798" cy="38" r="2" fill="#dcd7ff" />
+<circle cx="163" cy="469" r="3" fill="#dcd7ff" />
+<circle cx="542" cy="102" r="4" fill="#dcd7ff" />
+<circle cx="921" cy="985" r="2" fill="#dcd7ff" />
+<circle cx="286" cy="46" r="3" fill="#dcd7ff" />
+<circle cx="665" cy="357" r="4" fill="#dcd7ff" />
+<circle cx="30" cy="894" r="2" fill="#dcd7ff" />
+<circle cx="409" cy="633" r="3" fill="#dcd7ff" />
+<circle cx="788" cy="598" r="4" fill="#dcd7ff" />
+<circle cx="153" cy="789" r="2" fill="#dcd7ff" />
+<circle cx="532" cy="182" r="3" fill="#dcd7ff" />
+<circle cx="911" cy="825" r="4" fill="#dcd7ff" />
+<circle cx="276" cy="670" r="2" fill="#dcd7ff" />
+<circle cx="655" cy="741" r="3" fill="#dcd7ff" />
+<circle cx="20" cy="14" r="4" fill="#dcd7ff" />
+<circle cx="399" cy="537" r="2" fill="#dcd7ff" />
+<circle cx="778" cy="262" r="3" fill="#dcd7ff" />
+<circle cx="143" cy="213" r="4" fill="#dcd7ff" />
+<circle cx="522" cy="390" r="2" fill="#dcd7ff" />
+<circle cx="901" cy="793" r="3" fill="#dcd7ff" />
+<circle cx="266" cy="398" r="4" fill="#dcd7ff" />
+<circle cx="645" cy="229" r="2" fill="#dcd7ff" />
+<circle cx="10" cy="286" r="3" fill="#dcd7ff" />
+<circle cx="389" cy="569" r="4" fill="#dcd7ff" />
+<circle cx="768" cy="54" r="2" fill="#dcd7ff" />
+<circle cx="133" cy="789" r="3" fill="#dcd7ff" />
+<circle cx="512" cy="726" r="4" fill="#dcd7ff" />
+<circle cx="891" cy="889" r="2" fill="#dcd7ff" />
+<circle cx="256" cy="254" r="3" fill="#dcd7ff" />
+<circle cx="635" cy="869" r="4" fill="#dcd7ff" />
+<circle cx="0" cy="686" r="2" fill="#dcd7ff" />
+<circle cx="379" cy="729" r="3" fill="#dcd7ff" />
+<circle cx="758" cy="998" r="4" fill="#dcd7ff" />
+<circle cx="123" cy="469" r="2" fill="#dcd7ff" />
+<circle cx="502" cy="166" r="3" fill="#dcd7ff" />
+<rect x="5" y="5" width="1014" height="1014" rx="227" fill="none" stroke="#7563ca" stroke-width="6" opacity="0.7"/>
+</g>
+</g>
+<g transform="translate(512 510) rotate(0) scale(5.55) translate(-50 -50)">
+</g>
+<g transform="rotate(-23 512 512)">
+<ellipse cx="512" cy="536" rx="357" ry="71" fill="none" opacity="1" stroke="url(#orbit)" stroke-width="24"/>
+</g>
+<g transform="translate(512 462) rotate(0) scale(5.24) translate(-50 -50)">
+<use href="#silhouette" fill="#251348" stroke="#281645" stroke-width="3.5" opacity="1"/>
+<g id="Xero" fill="url(#moon)" >
+<path fill-rule="evenodd" d="
+    M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z
+    M34 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M56.5 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M46 69Q46 66 50 66T54 69Q50 76 46 69Z"/>
+</g>
+<g clip-path="url(#face)">
+<circle cx="25" cy="34" r="6" fill="#ad79d9" opacity=".32"/>
+<circle cx="76" cy="29" r="4" fill="#bc7fcd" opacity=".38"/>
+<circle cx="29" cy="25" r="2.4" fill="#ae78ca" opacity=".35"/>
+</g>
+</g>
+<g transform="rotate(-23 512 512)">
+<path d="M155 536C155 666 869 666 869 536" fill="none" stroke="#260e43" stroke-width="47" opacity="1"/>
+<path d="M155 536C155 666 869 666 869 536" fill="none" stroke="url(#orbit)" stroke-width="26" opacity="1"/>
+</g>
+<use href="#glint" fill="#fff5b4" transform="translate(755 248) rotate(0) scale(38)"/>
+<use href="#glint" fill="#fff5c5" transform="translate(385 762) rotate(0) scale(34)"/>
+<circle cx="751" cy="706" r="30" fill="url(#orbit)" />
+</g>
+</svg>

@@ -228,7 +228,7 @@ def test_pinned_profile_and_icons(patched):
     variants = {p.stem for p in (patched/'Telegram/Telegram-iOS').glob('*.alticon')}
     assert variants == {'BlueIcon'} | {p.stem for p in (assets/'variants').glob('*.png')}
     images = [assets/'XeroGramIcon1024.png', *(assets/'variants').glob('*.png')]
-    assert len({p.read_bytes() for p in images}) == 15
+    assert len({p.read_bytes() for p in images}) == 33
     for p in images:
         assert p.read_bytes()[16:24] == (1024).to_bytes(4, 'big')*2
     for name in ['XGCrystal','XGDomain']:
@@ -366,7 +366,16 @@ def test_new_app_icons(patched):
     delegate = (patched/'submodules/TelegramUI/Sources/AppDelegate.swift').read_text()
     picker = (patched/'submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift').read_text()
     idx = delegate.index('PresentationAppIcon(name: "BlueIcon"')
-    for name in ('Pearl', 'Frost', 'Origami'):
+    names = (
+        "Pearl Frost Origami Glitch Soundwave Snapshot Seigaiha Blueprint Deco Mosaic Rally "
+        "Saturn Canvas Byte LiquidGlass Puffy Denim Papercut Pop Riso Chrome"
+    ).split()
+    assert '"Стекло" : "Liquid Glass"' in picker
+    for name in names:
+        assert (ROOT/'ios/assets/sources'/(name+'.svg')).is_file()
+        assert build.count(f'"{name}"') == 1
+        assert delegate.count(f'PresentationAppIcon(name: "{name}",') == 1
+        assert picker.count(f'case "{name}":') == 1
         idx = delegate.index(f'PresentationAppIcon(name: "{name}", imageName: "{name}")', idx)
         assert f'"{name}"' in build and f'case "{name}":' in picker
         files = list((app/(name+'.alticon')).glob(name+'*.png'))

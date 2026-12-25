@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>XeroGram — Deco</title>
+<defs>
+<path id="glint" d="M0 -1C.09 -.21 .19 -.12 .85 0C.19 .12 .09 .21 0 1C-.09 .21 -.19 .12 -.85 0C-.19 -.12 -.09 -.21 0 -1Z"/>
+<path id="silhouette" d="M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z"/>
+<clipPath id="tile">
+<rect x="0" y="0" width="1024" height="1024" rx="232" fill="#fff"/>
+</clipPath>
+<filter id="blur26" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="26"/>
+</filter>
+<filter id="blur9" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="9"/>
+</filter>
+<filter id="fuzz" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="2.4"/>
+</filter>
+<filter id="blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="1.17"/>
+</filter>
+<filter id="soft" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="0.61"/>
+</filter>
+<clipPath id="face">
+<path clip-rule="evenodd" fill-rule="evenodd" d="
+    M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z
+    M34 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M56.5 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M46 69Q46 66 50 66T54 69Q50 76 46 69Z"/>
+</clipPath>
+<clipPath id="head">
+<use href="#silhouette" fill="#fff" />
+</clipPath>
+<radialGradient id="bg" cx="0.4" cy="0.4" r="0.75">
+<stop offset="0" stop-color="#274b41"/>
+<stop offset="1" stop-color="#061e20"/>
+</radialGradient>
+<linearGradient id="base" x1="0" y1="0" x2=".63" y2="1">
+<stop offset="0" stop-color="#164041"/>
+<stop offset="0.5" stop-color="#0b2d2d"/>
+<stop offset="1" stop-color="#031e20"/>
+</linearGradient>
+<linearGradient id="foil" x1="0" y1=".1" x2=".57" y2="1">
+<stop offset="0" stop-color="#bc883c"/>
+<stop offset="0.25" stop-color="#fff1ae"/>
+<stop offset="0.5" stop-color="#c89a55"/>
+<stop offset="0.75" stop-color="#ffe398"/>
+<stop offset="1" stop-color="#9c5d24"/>
+</linearGradient>
+<linearGradient id="dark" x1="0" y1="0" x2=".4" y2="1">
+<stop offset="0" stop-color="#092926"/>
+<stop offset="1" stop-color="#103337"/>
+</linearGradient>
+</defs>
+<g stroke-linecap="round" stroke-linejoin="round">
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<g filter="url(#blur26)" opacity="0.58">
+<g transform="translate(0 26)">
+<g transform="translate(512 512) rotate(-12) scale(.76) translate(-512 -512)">
+<rect width="1024" height="1024" rx="232" fill="#040f13" />
+</g>
+</g>
+</g>
+<g filter="url(#blur9)" opacity="0.3132">
+<g transform="translate(0 10)">
+<g transform="translate(512 512) rotate(-12) scale(.76) translate(-512 -512)">
+<rect width="1024" height="1024" rx="232" fill="#040f13" />
+</g>
+</g>
+</g>
+<g transform="translate(512 512) rotate(-12) scale(.76) translate(-512 -512)">
+<g clip-path="url(#tile)">
+<rect width="1024" height="1024" fill="url(#base)"/>
+<g transform="rotate(0 512 512)">
+<path d="M118 0L512 383L906 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M153 0L512 353L871 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M188 0L512 323L836 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M223 0L512 293L801 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M258 0L512 263L766 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M293 0L512 233L731 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M512 75L537 126L512 177L487 126Z" fill="#ddbb74" />
+</g>
+<g transform="rotate(90 512 512)">
+<path d="M118 0L512 383L906 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M153 0L512 353L871 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M188 0L512 323L836 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M223 0L512 293L801 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M258 0L512 263L766 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M293 0L512 233L731 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M512 75L537 126L512 177L487 126Z" fill="#ddbb74" />
+</g>
+<g transform="rotate(180 512 512)">
+<path d="M118 0L512 383L906 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M153 0L512 353L871 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M188 0L512 323L836 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M223 0L512 293L801 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M258 0L512 263L766 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M293 0L512 233L731 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M512 75L537 126L512 177L487 126Z" fill="#ddbb74" />
+</g>
+<g transform="rotate(270 512 512)">
+<path d="M118 0L512 383L906 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M153 0L512 353L871 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M188 0L512 323L836 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M223 0L512 293L801 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M258 0L512 263L766 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M293 0L512 233L731 0" fill="none" stroke="url(#foil)" stroke-width="5" opacity="0.83"/>
+<path d="M512 75L537 126L512 177L487 126Z" fill="#ddbb74" />
+</g>
+<rect x="39" y="39" width="946" height="946" rx="193" fill="none" stroke="#d4aa60" stroke-width="6" opacity="1"/>
+<rect x="58" y="58" width="908" height="908" rx="174" fill="none" stroke="#f0d496" stroke-width="2" opacity="0.95"/>
+</g>
+</g>
+<g transform="translate(512 510) rotate(0) scale(5.55) translate(-50 -50)">
+<use href="#silhouette" fill="#0b2c2d" stroke="#0b2c2d" stroke-width="5" opacity="1"/>
+<use href="#silhouette" fill="none" stroke="url(#foil)" stroke-width="2.1" opacity="1"/>
+<use href="#silhouette" fill="#0c302f" />
+<g id="Xero" fill="url(#foil)" >
+<path fill-rule="evenodd" d="
+    M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z
+    M34 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M56.5 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M46 69Q46 66 50 66T54 69Q50 76 46 69Z"/>
+</g>
+</g>
+</g>
+</svg>

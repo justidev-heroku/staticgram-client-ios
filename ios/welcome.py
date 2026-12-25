@@ -33,7 +33,30 @@ def login(replace):
 
 
 def icons(root, replace):
-    names = {"Pearl": "Жемчуг", "Frost": "Мороз", "Origami": "Оригами"}
+    names = {
+        "Pearl": "Жемчуг",
+        "Frost": "Мороз",
+        "Origami": "Оригами",
+        "Glitch": "Глитч",
+        "Soundwave": "Волна",
+        "Snapshot": "Снимок",
+        "Seigaiha": "Сэйгайха",
+        "Blueprint": "Чертёж",
+        "Deco": "Деко",
+        "Mosaic": "Мозаика",
+        "Rally": "Ралли",
+        "Saturn": "Сатурн",
+        "Canvas": "Холст",
+        "Byte": "Байт",
+        "LiquidGlass": "Стекло",
+        "Puffy": "Зефир",
+        "Denim": "Джинс",
+        "Papercut": "Бумага",
+        "Pop": "Поп",
+        "Riso": "Ризо",
+        "Chrome": "Хром",
+    }
+    english = {"LiquidGlass": "Liquid Glass"}
     base = Path(root) / "Telegram/Telegram-iOS"
     template = sorted((base / "New2.alticon").glob("New2*.png"))
     assert len(template) == 12
@@ -51,7 +74,7 @@ def icons(root, replace):
                     for name in names) + anchor)
     anchor = '                                case "BlueIcon":'
     cases = "".join(f'                                case "{name}":\n'
-                    f'                                    name = item.strings.primaryComponent.languageCode.hasPrefix("ru") ? "{ru}" : "{name}"\n'
+                    f'                                    name = item.strings.primaryComponent.languageCode.hasPrefix("ru") ? "{ru}" : "{english.get(name, name)}"\n'
                     for name, ru in names.items())
     replace("submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift", anchor, cases + anchor)
 

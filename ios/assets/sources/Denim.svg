@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>XeroGram — Denim</title>
+<defs>
+<path id="glint" d="M0 -1C.09 -.21 .19 -.12 .85 0C.19 .12 .09 .21 0 1C-.09 .21 -.19 .12 -.85 0C-.19 -.12 -.09 -.21 0 -1Z"/>
+<path id="silhouette" d="M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z"/>
+<clipPath id="tile">
+<rect x="0" y="0" width="1024" height="1024" rx="232" fill="#fff"/>
+</clipPath>
+<filter id="blur26" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="26"/>
+</filter>
+<filter id="blur9" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="9"/>
+</filter>
+<filter id="fuzz" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="2.4"/>
+</filter>
+<filter id="blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="1.17"/>
+</filter>
+<filter id="soft" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="0.61"/>
+</filter>
+<clipPath id="face">
+<path clip-rule="evenodd" fill-rule="evenodd" d="
+    M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z
+    M34 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M56.5 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M46 69Q46 66 50 66T54 69Q50 76 46 69Z"/>
+</clipPath>
+<clipPath id="head">
+<use href="#silhouette" fill="#fff" />
+</clipPath>
+<radialGradient id="bg" cx="0.36" cy="0.34" r="0.82">
+<stop offset="0" stop-color="#3b4e87"/>
+<stop offset="0.5" stop-color="#233b6e"/>
+<stop offset="1" stop-color="#0b163f"/>
+</radialGradient>
+<linearGradient id="base" x1="0" y1="0" x2=".4" y2="1">
+<stop offset="0" stop-color="#3566ba"/>
+<stop offset="0.3333333333333333" stop-color="#214987"/>
+<stop offset="0.6666666666666666" stop-color="#14366b"/>
+<stop offset="1" stop-color="#102855"/>
+</linearGradient>
+<linearGradient id="cloth" x1="0" y1="0" x2=".67" y2="1">
+<stop offset="0" stop-color="#fffef1"/>
+<stop offset="0.3333333333333333" stop-color="#fff0cd"/>
+<stop offset="0.6666666666666666" stop-color="#ffe799"/>
+<stop offset="1" stop-color="#fbd898"/>
+</linearGradient>
+<linearGradient id="blue" x1="0" y1="0" x2=".36" y2="1">
+<stop offset="0" stop-color="#112c69"/>
+<stop offset="0.5" stop-color="#184a8a"/>
+<stop offset="1" stop-color="#122b69"/>
+</linearGradient>
+<linearGradient id="gold" x1="0" y1="0" x2=".4" y2="1">
+<stop offset="0" stop-color="#ffd178"/>
+<stop offset="0.5" stop-color="#fa9d3c"/>
+<stop offset="1" stop-color="#df6b20"/>
+</linearGradient>
+<linearGradient id="depth" x1="0" y1="0" x2=".48" y2="1">
+<stop offset="0" stop-color="#ffeacd"/>
+<stop offset="0.3333333333333333" stop-color="#d67b2f"/>
+<stop offset="0.6666666666666666" stop-color="#c56531"/>
+<stop offset="1" stop-color="#72402d"/>
+</linearGradient>
+<linearGradient id="stitch" x1="0" y1="0" x2=".65" y2="1">
+<stop offset="0" stop-color="#edfcff"/>
+<stop offset="0.5" stop-color="#b0d5f3"/>
+<stop offset="1" stop-color="#5e89b9"/>
+</linearGradient>
+<pattern id="weave" width="12" height="12" patternUnits="userSpaceOnUse">
+<path d="M-1 4L5 -2M-1 16L16 -1M7 16L16 7" stroke="#a2c2e9" stroke-width="2" opacity=".18"/>
+<path d="M-2 0L9 11M5 -2L14 7" stroke="#05183b" stroke-width="2" opacity=".2"/>
+</pattern>
+<pattern id="thread" width="1" height=".95" patternUnits="userSpaceOnUse">
+<path d="M0 0H1M0 .48H1" stroke="#d7a564" stroke-width=".08" opacity=".46"/>
+</pattern>
+</defs>
+<g stroke-linecap="round" stroke-linejoin="round">
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<g filter="url(#blur26)" opacity="0.65">
+<g transform="translate(0 26)">
+<g transform="translate(512 512) rotate(-12) scale(.73) translate(-512 -512)">
+<rect width="1024" height="1024" rx="232" fill="#020b24" />
+</g>
+</g>
+</g>
+<g filter="url(#blur9)" opacity="0.35100000000000003">
+<g transform="translate(0 10)">
+<g transform="translate(512 512) rotate(-12) scale(.73) translate(-512 -512)">
+<rect width="1024" height="1024" rx="232" fill="#020b24" />
+</g>
+</g>
+</g>
+<g transform="translate(512 512) rotate(-12) scale(.73) translate(-512 -512)">
+<g clip-path="url(#tile)">
+<rect width="1024" height="1024" fill="url(#base)"/>
+<rect width="1024" height="1024" fill="url(#weave)"/>
+<rect x="9" y="9" width="1006" height="1006" rx="223" fill="none" stroke="#0f213a" stroke-width="18" opacity="0.79"/>
+<rect x="10" y="10" width="1004" height="1004" rx="222" fill="none" stroke="#88a9d8" stroke-width="7" opacity="0.73"/>
+<path d="M233 49H791Q975 49 975 233V791Q975 975 791 975H233Q49 975 49 791V233Q49 49 233 49Z" fill="none" stroke="#041731" stroke-width="17" opacity="0.45"/>
+<path d="M233 49H791Q975 49 975 233V791Q975 975 791 975H233Q49 975 49 791V233Q49 49 233 49Z" fill="none" stroke="#d7e9ff" stroke-width="8" opacity="0.93" stroke-linecap="butt" stroke-dasharray="22 13"/>
+<g transform="translate(0 3)">
+<path d="M233 49H791Q975 49 975 233V791Q975 975 791 975H233Q49 975 49 791V233Q49 49 233 49Z" fill="none" stroke="#abc3db" stroke-width="3" opacity="0.86" stroke-linecap="butt" stroke-dasharray="22 13"/>
+</g>
+<path d="M236 74H786Q951 74 951 235V794Q951 951 792 951H235Q74 951 74 788V233Q74 74 236 74Z" fill="none" stroke="#d4e5ff" stroke-width="4" opacity="0.54" stroke-linecap="butt" stroke-dasharray="16 12"/>
+</g>
+</g>
+<g transform="translate(512 510) rotate(0) scale(4.78) translate(-50 -50)">
+<g filter="url(#fuzz)" opacity="0.7">
+<use href="#silhouette" fill="#061635" transform="translate(0.8 3)" stroke="#061635" stroke-width="3.2" opacity="1"/>
+</g>
+<use href="#silhouette" fill="#090e1f" transform="translate(0 1.3)" stroke="#090e1f" stroke-width="4.6" opacity="0.73"/>
+<use href="#silhouette" fill="#ae622f" stroke="#c77834" stroke-width="4.2" opacity="1"/>
+<use href="#silhouette" fill="url(#blue)" stroke="url(#gold)" stroke-width="3.6" opacity="1"/>
+<g id="Xero" fill="url(#cloth)" >
+<path fill-rule="evenodd" d="
+    M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z
+    M34 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M56.5 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M46 69Q46 66 50 66T54 69Q50 76 46 69Z"/>
+</g>
+<g clip-path="url(#face)">
+<use href="#silhouette" fill="url(#thread)" />
+</g>
+<use href="#silhouette" fill="none" stroke="#e59e44" stroke-width="2.2" opacity="0.83"/>
+<path d="M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z" fill="none" stroke="#ffe09c" stroke-width="2.3" opacity="0.88" stroke-linecap="butt" stroke-dasharray=".28 .32"/>
+<path d="M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z" fill="none" stroke="#fff7dd" stroke-width="1.3" opacity="0.77" stroke-linecap="butt" stroke-dasharray=".34 .44"/>
+<path d="M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z" fill="none" stroke="#f8eabf" stroke-width="0.63" opacity="0.88" stroke-linecap="butt" stroke-dasharray=".7 .7"/>
+<path d="M14 48C12 35 12 13 19 12Q26 10 41 28Q50 26 59 28C66 21 75 10 81 12C88 14 89 35 86 48L93 57Q95 60 88 63Q93 69 81 72Q70 89 50 89Q30 89 19 72Q7 70 12 63Q4 60 7 57Z" fill="none" stroke="#d88a41" stroke-width="0.52" opacity="0.9" stroke-linecap="butt" stroke-dasharray="1.7 1.15"/>
+</g>
+</g>
+</svg>
