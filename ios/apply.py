@@ -1,4 +1,4 @@
-"""Apply the XeroGram overlay to a fresh official Telegram-iOS release-13.2 tree."""
+"""Apply the XeroGram overlay to a fresh official Telegram-iOS 13.2.1 tree."""
 import json
 import os
 from pathlib import Path
@@ -10,7 +10,7 @@ ROOT = os.path.abspath(sys.argv[1])
 PATCHES = os.path.dirname(os.path.abspath(__file__))
 PORT = 12463
 APP_NAME = "XeroGram"
-assert json.loads((Path(ROOT)/"versions.json").read_text())["app"] == "13.2"
+assert json.loads((Path(ROOT)/"versions.json").read_text())["app"] == "13.2.1"
 
 def path(rel):
     return os.path.join(ROOT, rel)
@@ -185,16 +185,31 @@ for name in sorted(os.listdir(lproj_dir)):
             with open(strings, "w", encoding="utf-8") as f:
                 f.write(new)
 
-# Alternate / legacy icon PNGs -> our icon (macOS sips; skipped elsewhere).
+for name in ("XGDomain", "XGCrystal"):
+    folder = "submodules/TelegramUI/Images.xcassets/Wallet/" + name + ".imageset"
+    os.makedirs(path(folder), exist_ok=True)
+    shutil.copyfile(os.path.join(PATCHES, "assets", name+".png"), path(folder+"/"+name+".png"))
+    write(folder+"/Contents.json", json.dumps({"images":[{"filename":name+".png","idiom":"universal","scale":"3x"}],
+        "info":{"version":1,"author":"xcode"}}))
+
+def icon_source(variant):
+    if variant in ("BlueIcon","AppIconLLC","Telegram-iOS"):
+        return default_icon
+    return os.path.join(PATCHES, "assets/variants", variant+".png")
+
+# All sizes in each alternate are derived from that variant's master.
+
 if shutil.which("sips"):
     import subprocess
-    src_icon = os.path.join(PATCHES, "assets/XeroGramIcon1024.png")  # same look as XeroGram.icon (white glyph on red)
+    default_icon = os.path.join(PATCHES, "assets/XeroGramIcon1024.png")  # same look as XeroGram.icon (white glyph on red)
     icon_count = 0
     for dirpath, _, files in os.walk(lproj_dir):
         rel_dir = os.path.relpath(dirpath, lproj_dir)
         top = rel_dir.split(os.sep)[0]
         if not (top.endswith(".alticon") or top in ("AppIcons.xcassets", "DefaultAppIcon.xcassets") or rel_dir == "."):
             continue
+        variant = top.removesuffix(".alticon") if top.endswith(".alticon") else os.path.basename(dirpath).removesuffix(".appiconset")
+        src_icon = icon_source(variant) if rel_dir != "." else default_icon
         for fn in files:
             if not fn.endswith(".png") or (rel_dir == "." and not fn.startswith("IconDefault")):
                 continue

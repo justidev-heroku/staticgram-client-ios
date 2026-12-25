@@ -10,7 +10,7 @@ concurrency:
   group: xerogram-ios
   cancel-in-progress: false
 env:
-  UPSTREAM: 24638bc69bd083981b178dd1e7f921eebbf7fc46
+  UPSTREAM: 9085506931a20763d4b6115a80b1e3e9b530512a
   LANG: en_US.UTF-8
   LC_ALL: en_US.UTF-8
 jobs:
@@ -39,8 +39,11 @@ jobs:
       - name: Prepare pinned Telegram-iOS sources
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch release-13.2 https://github.com/TelegramMessenger/Telegram-iOS.git tg
+          git init -q tg
           cd tg
+          git remote add upstream https://github.com/TelegramMessenger/Telegram-iOS.git
+          git fetch --depth 1 upstream "$UPSTREAM"
+          git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$UPSTREAM"
           git submodule update --init --recursive --depth 1 --jobs 6 || git submodule update --init --recursive --jobs 6
           cd ..
@@ -97,7 +100,7 @@ jobs:
           rm -rf "$app/PlugIns" "$app/Watch" "$app/Extensions"
           if codesign -d "$app" 2>/dev/null; then codesign --remove-signature "$app"; fi
           rm -rf "$app/_CodeSignature" "$app/embedded.mobileprovision"
-          zip -qry "../XeroGram-13.2-$GITHUB_RUN_NUMBER.ipa" Payload
+          zip -qry "../XeroGram-13.2.1-$GITHUB_RUN_NUMBER.ipa" Payload
           cd ..
           shasum -a 256 XeroGram-*.ipa
       - uses: actions/upload-artifact@v4

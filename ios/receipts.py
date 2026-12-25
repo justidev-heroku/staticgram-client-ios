@@ -1,7 +1,7 @@
 replace("submodules/TelegramApi/swift_scheme.tl",
-        "messageActionGramTransfer#9329ea33",
+        "messageActionGramTransferLegacy#9329ea33",
         "messageActionSgStarsTransfer#ff0e4d1d flags:# outgoing:flags.1?true stars:long transaction_id:string comment:flags.0?string = MessageAction;\n"
-        "messageActionGramTransfer#9329ea33")
+        "messageActionGramTransferLegacy#9329ea33")
 replace("submodules/TelegramCore/Sources/ApiUtils/StoreMessage_Telegram.swift",
         ".messageActionGiftTon, .messageActionGramTransfer,", ".messageActionGiftTon, .messageActionSgStarsTransfer, .messageActionGramTransfer,")
 replace("submodules/TelegramCore/Sources/ApiUtils/TelegramMediaAction.swift",
@@ -101,7 +101,7 @@ for target in ["action", "media"]:
     replace(bubble,"if case .gramTransfer = "+target+".action {","if "+target+".action.xgTransferCard {")
 transfer = chatComponents+"ChatMessageTransferBubbleContentNode/Sources/ChatMessageTransferBubbleContentNode.swift"
 replace(transfer,"if case .gramTransfer = action.action {","if action.action.xgTransferCard {")
-replace(transfer, "                guard case let .gramTransfer(amount, peerAddress, transactionId, comment, commentEncrypted) = action.action else {",'''                let starsReceipt = action.action.xgStarsReceipt
+replace(transfer, "                guard case let .gramTransfer(amount, peerAddress, transactionId, comment, commentEncrypted, _) = action.action else {",'''                let starsReceipt = action.action.xgStarsReceipt
                 let starsCard = starsReceipt != nil
                 let amount: Int64
                 let peerAddress: String
@@ -110,7 +110,7 @@ replace(transfer, "                guard case let .gramTransfer(amount, peerAddr
                 let commentEncrypted: Bool
                 if let starsReceipt {
                     (amount, peerAddress, transactionId, comment, commentEncrypted) = (starsReceipt.amount, String(starsReceipt.transactionId.prefix(36)), starsReceipt.transactionId, starsReceipt.comment, false)
-                } else if case let .gramTransfer(value, address, id, text, encrypted) = action.action {
+                } else if case let .gramTransfer(value, address, id, text, encrypted, _) = action.action {
                     (amount, peerAddress, transactionId, comment, commentEncrypted) = (value, address, id, text, encrypted)
                 } else {''')
 replace(transfer,'let isIncoming = engineMessage.effectivelyIncoming(item.context.account.peerId)','let isIncoming = starsReceipt.map { !$0.outgoing } ?? engineMessage.effectivelyIncoming(item.context.account.peerId)')

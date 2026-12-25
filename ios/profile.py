@@ -36,7 +36,7 @@ sub(header,r'        if let currentWalletBalance \{\n            let balance = s
                     var config = UIButton.Configuration.plain()
                     config.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 9, bottom: 2, trailing: 9)
                     config.imagePadding = 3
-                    config.image = UIImage(systemName: stars ? "star.fill" : "diamond.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))?.withTintColor(stars ? .systemOrange : .systemBlue, renderingMode: .alwaysOriginal)
+                    config.image = xgBalanceGlyph(stars)
                     config.title = value + " ›"
                     config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
                         var result = attributes
@@ -87,3 +87,83 @@ replace(screen,"    private let walletStickersPreloadDisposable = MetaDisposable
     }''')
 replace(screen,"        self.walletStickersPreloadDisposable.dispose()", "        self.walletStickersPreloadDisposable.dispose()\\n        self.xgCardsDisposable.dispose()".replace("\\n","\n"))
 replace(screen, "        self.controllerNode.refreshHasPersonalChannelsIfNeeded()", "        self.controllerNode.refreshXGCards()\n        self.controllerNode.refreshHasPersonalChannelsIfNeeded()")
+
+# Both profile implementations are separate Bazel targets.
+v2 = "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/"
+vh, vc, vs = [v2 + file + ".swift" for file in ("ProfileHeaderView","ProfileScreenComponent","ProfileScreen")]
+for source in (header, vh):
+    write(source, read(source)+'''
+private func xgBalanceGlyph(_ stars: Bool) -> UIImage? {
+    guard let image = UIImage(bundleImageName: stars ? "Premium/Stars/StarLarge" : "Wallet/XGCrystal") else { return nil }
+    let size = CGSize(width: 17, height: 17)
+    return UIGraphicsImageRenderer(size: size).image { _ in
+        image.draw(in: CGRect(origin: .zero, size: size))
+    }.withRenderingMode(.alwaysOriginal)
+}
+''')
+replace(vs,'    override public func viewWillAppear(_ animated: Bool) {\n        super.viewWillAppear(animated)', r'''    private let xgRequest = MetaDisposable()
+    private(set) var xgCards: [SGWalletCard] = []
+
+    func openXGCard(_ kind: Int) {
+        let target = self.peerId.id._internalGetInt64Value()
+        self.context.sharedContext.openExternalUrl(context: self.context, urlContext: .generic, url: "xg://card?id=\(target)&kind=\(kind)", forceExternal: false, presentationData: self.presentationData, navigationController: self.navigationController as? NavigationController, dismissInput: {})
+    }
+
+    override public func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if self.peerId.namespace == Namespaces.Peer.CloudUser {
+            self.xgRequest.set((sgGetWalletCards(account: self.context.account, peerId: self.peerId)
+            |> deliverOnMainQueue).start(next: { [weak self] result in
+                guard let self else { return }
+                self.xgCards = result.cards.sorted { $0.kind.rawValue < $1.kind.rawValue }
+                self.relayoutPage()
+            }, error: { [weak self] _ in
+                self?.xgCards = []
+                self?.relayoutPage()
+            }))
+        }''')
+replace(vs,'    deinit {','    deinit {\n        self.xgRequest.dispose()')
+sub(vc,r'            self.headerView.onBalanceTap = .*?\n            \}', '''            self.headerView.onBalanceTap = { [weak self] kind in
+                self?.controller?.openXGCard(kind)
+            }''')
+sub(vc,r'                // The pills: .*?                let dateTimeFormat = component.presentationData.dateTimeFormat\n','')
+sub(vc,r'                var balanceAmount: String\?.*?\n                \}', '''                let xgCards = self.controller?.xgCards ?? []
+                if !xgCards.isEmpty {
+                    input.balancePillSize = CGSize(width: min(max(1, bandWidth - 32), CGFloat(xgCards.count) * 112), height: 28)
+                }''')
+sub(vc,r'                if let balanceAmount \{.*?\n                \}', '''                pills.balance = xgCards''')
+replace(vh, 'var balance: (content: ProfileHeaderPillView.Content, accessibilityLabel: String)?','var balance: [SGWalletCard] = []')
+replace(vh, 'var onBalanceTap: ((UIView) -> Void)?','var onBalanceTap: ((Int) -> Void)?')
+replace(vh,'private var balanceView: ProfileHeaderPillView?', '''private var balanceView: UIStackView?
+    private var xgShown: [SGWalletCard] = []
+    @objc private func xgTap(_ sender: UIButton) { self.onBalanceTap?(sender.tag) }''')
+sub(vh,r'        if let balance = pills.balance, let frame = layout.balancePillFrame .*?            view.transform = .identity', '''        if !pills.balance.isEmpty, let frame = layout.balancePillFrame {
+            let view = self.balanceView ?? UIStackView()
+            if self.balanceView == nil || self.xgShown != pills.balance {
+                self.xgShown = pills.balance
+                view.spacing = 6
+                view.distribution = .fillEqually
+                for item in view.arrangedSubviews { item.removeFromSuperview() }
+                for card in pills.balance {
+                    let stars = card.kind == .stars
+                    let value = stars ? String(card.balance) : sgFormatGram(card.balance)
+                    let button = UIButton(type: .custom)
+                    button.tag = Int(card.kind.rawValue)
+                    button.setImage(xgBalanceGlyph(stars), for: .normal)
+                    button.setTitle(" " + value + " ›", for: .normal)
+                    button.accessibilityLabel = value + (stars ? " Stars" : " GRAM")
+                    button.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+                    button.titleLabel?.adjustsFontSizeToFitWidth = true
+                    button.titleLabel?.minimumScaleFactor = 0.55
+                    button.layer.cornerRadius = 14
+                    button.addTarget(self, action: #selector(self.xgTap(_:)), for: .touchUpInside)
+                    view.addArrangedSubview(button)
+                }
+                self.addSubview(view)
+                self.balanceView = view
+            }
+            for case let button as UIButton in view.arrangedSubviews {
+                button.backgroundColor = colors.pillFill
+                button.setTitleColor(colors.pillText, for: .normal)
+            }
+            view.transform = .identity''')

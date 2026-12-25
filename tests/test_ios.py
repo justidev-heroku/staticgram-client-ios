@@ -19,9 +19,9 @@ WORKFLOW = (ROOT / ".github/workflows/xerogram.yml").read_text()
 
 @pytest.fixture(scope="session")
 def patched(tmp_path_factory):
-    source = Path(os.environ.get("TELEGRAM_SOURCE", ROOT / ".local/tg"))
+    source = Path(os.environ.get("TELEGRAM_SOURCE", ROOT / ".local/v2"))
     if not (source / "versions.json").is_file():
-        pytest.skip("Set TELEGRAM_SOURCE to a clean Telegram-iOS release-13.2 tree")
+        pytest.skip("Set TELEGRAM_SOURCE to a clean Telegram-iOS 13.2.1 tree")
     target = tmp_path_factory.mktemp("xg") / "ios"
     shutil.copytree(source, target, symlinks=True, ignore=shutil.ignore_patterns(".git"))
     subprocess.run([sys.executable, ROOT / "ios/apply.py", target], check=True, timeout=180)
@@ -150,7 +150,7 @@ def test_profile_balance_buttons(patched):
     assert 'UIButton.Configuration.plain()' in buttons
     assert 'config.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 9, bottom: 2, trailing: 9)' in buttons
     assert 'UIButton(configuration: config, primaryAction: nil)' in buttons
-    assert 'stars ? .systemOrange : .systemBlue' in buttons and '.alwaysOriginal' in buttons
+    assert 'xgBalanceGlyph(stars)' in buttons and '.alwaysOriginal' in header
     assert 'b.configuration?.baseForegroundColor = balanceTextColor' in buttons
     assert 'b.titleLabel?.adjustsFontSizeToFitWidth = true' in buttons
     assert 'b.tag = Int(card.kind.rawValue)' in buttons
@@ -191,3 +191,23 @@ def test_overlay_modules(patched):
     for group, module in [('api','TelegramApi'), ('core','TelegramCore'), ('ui','TelegramUI')]:
         for source in (ROOT / 'ios' / group).glob('*.swift'):
             assert (patched/'submodules'/module/'Sources'/source.name).read_bytes() == source.read_bytes()
+
+
+def test_pinned_profile_and_icons(patched):
+    assert '9085506931a20763d4b6115a80b1e3e9b530512a' in WORKFLOW
+    source = patched/'submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources'
+    screen = (source/'ProfileScreen.swift').read_text()
+    assert 'sgGetWalletCards(' in screen and 'xg://card?id=' in screen
+    assert 'self.xgRequest.dispose()' in screen
+    assert 'pills.balance = xgCards' in (source/'ProfileScreenComponent.swift').read_text()
+    assert 'xgBalanceGlyph(stars)' in (source/'ProfileHeaderView.swift').read_text()
+    assets = ROOT/'ios/assets'
+    variants = {p.stem for p in (patched/'Telegram/Telegram-iOS').glob('*.alticon')}
+    assert variants == {'BlueIcon'} | {p.stem for p in (assets/'variants').glob('*.png')}
+    images = [assets/'XeroGramIcon1024.png', *(assets/'variants').glob('*.png')]
+    assert len({p.read_bytes() for p in images}) == 12
+    for p in images:
+        assert p.read_bytes()[16:24] == (1024).to_bytes(4, 'big')*2
+    for name in ['XGCrystal','XGDomain']:
+        folder = patched/'submodules/TelegramUI/Images.xcassets/Wallet'/(name+'.imageset')
+        assert (folder/json.loads((folder/'Contents.json').read_text())['images'][0]['filename']).read_bytes() == (assets/(name+'.png')).read_bytes()
