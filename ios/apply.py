@@ -255,6 +255,8 @@ replace(BUILD, "<string>tg</string>", "<string>xg</string>")
 for folder,destination in [('core','TelegramCore'),('api','TelegramApi'),('ui','TelegramUI')]:
     for file in Path(PATCHES,folder).glob("*.swift"):
         shutil.copyfile(file, path("submodules/"+destination+"/Sources/"+file.name))
+shutil.copyfile(os.path.join(PATCHES, "display/XGTransferFlight.swift"),
+                path("submodules/Display/Source/XGTransferFlight.swift"))
 for feature in ["receipts", "diagnostics", "routing", "profile"]:
     script = Path(PATCHES, feature + ".py")
     if script.exists():

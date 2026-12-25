@@ -109,7 +109,7 @@ replace(transfer, "                guard case let .gramTransfer(amount, peerAddr
                 let comment: String?
                 let commentEncrypted: Bool
                 if let starsReceipt {
-                    (amount, peerAddress, transactionId, comment, commentEncrypted) = (starsReceipt.amount, String(starsReceipt.transactionId.prefix(36)), starsReceipt.transactionId, starsReceipt.comment, false)
+                    (amount, peerAddress, transactionId, comment, commentEncrypted) = (starsReceipt.amount, "", starsReceipt.transactionId, starsReceipt.comment, false)
                 } else if case let .gramTransfer(value, address, id, text, encrypted, _) = action.action {
                     (amount, peerAddress, transactionId, comment, commentEncrypted) = (value, address, id, text, encrypted)
                 } else {''')
@@ -117,12 +117,21 @@ replace(transfer,'let isIncoming = engineMessage.effectivelyIncoming(item.contex
 replace(transfer, "if let fiatState, let rate = fiatState.selectedRate {","if !starsCard, let fiatState, let rate = fiatState.selectedRate {")
 replace(transfer,"                    fiatValue: fiatValue","                    starsCard: starsCard, fiatValue: fiatValue")
 replace(transfer,"    fiatValue: String?\n) -> NSAttributedString","    starsCard: Bool, fiatValue: String?\n) -> NSAttributedString")
-for name,expr in [('formattedAmount','String(amount)'),('localizedAmount','"\\(amount) Stars"'),('amountText','"\\(amount) Stars"')]:
+write(transfer, read(transfer)+'''
+private func xgStarAmount(_ amount: Int64) -> String {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .decimal
+    formatter.groupingSeparator = " "
+    return formatter.string(from: NSNumber(value: amount)) ?? String(amount)
+}
+''')
+for name,expr in [('formattedAmount','xgStarAmount(amount)'),('localizedAmount','xgStarAmount(amount) + " Stars"'),('amountText','xgStarAmount(amount) + " Stars"')]:
     replace(transfer, "let "+name+" = formatTonAmountText(", "let "+name+" = starsCard ? "+expr+" : formatTonAmountText(")
 for blue,gold in [('0x0fddff','0xffedb5'),('0x0bdbff','0xffe6aa'),('0x0036b2','0x743506')]:
     replace(transfer, "textColor: UIColor(rgb: "+blue+")","textColor: UIColor(rgb: starsCard ? "+gold+" : "+blue+")")
 replace(transfer, "    private func updateDiamond() {",'''    private var xgStarsCard = false
     private let xgStar = UIImageView()
+    private var xgFlight: XGTransferFlight?
     private static let xgGoldImage: UIImage = {
         let size = CGSize(width: 336, height: 336)
         return UIGraphicsImageRenderer(size: size).image { renderer in
@@ -139,7 +148,7 @@ replace(transfer, "    private func updateDiamond() {",'''    private var xgStar
             self.cardIcon?.removeFromSuperview()
             self.cardIcon = nil
             self.stopCardBackgroundMotion()
-            self.xgStar.image = UIImage(bundleImageName: "Premium/Stars/StarLarge") ?? UIImage(systemName: "star.fill")
+            self.xgStar.image = UIImage(bundleImageName: "Premium/Stars/StarLarge")?.withRenderingMode(.alwaysOriginal)
             self.xgStar.tintColor = .white
             self.xgStar.contentMode = .scaleAspectFit
             self.xgStar.frame = CGRect(x: self.cardNode.bounds.midX - 20, y: 15, width: 40, height: 40)
@@ -148,6 +157,15 @@ replace(transfer, "    private func updateDiamond() {",'''    private var xgStar
         }''')
 replace(transfer,'                        self.isIncomingTransfer = isIncoming','''                        self.isIncomingTransfer = isIncoming
                         self.xgStarsCard = starsCard
+                        self.xgFlight = nil
+                        if !isIncoming && (starsCard || transactionId.hasPrefix("d:")) {
+                            let key = XGTransferFlight.Key(account: item.context.account, peer: item.message.id.peerId.id._internalGetInt64Value(), operation: transactionId)
+                            self.xgFlight = XGTransferFlight(key: key, card: self.cardNode.view) { [weak self] in
+                                guard let self, self.visibility != .none else { return }
+                                self.animateTransferFlightLanding()
+                                self.animateRibbonGlint()
+                            }
+                        }
                         self.cardBackgroundNode.image = starsCard ? ChatMessageTransferBubbleContentNode.xgGoldImage : UIImage(bundleImageName: "Wallet/CardChatGradient")''')
 replace(transfer, "        self.renderedFiatState = fiatState\n        self.requestWalletFiatUpdateIfNeeded()",'''        self.renderedFiatState = fiatState
         if self.xgStarsCard || transactionId.hasPrefix("d:") {
@@ -166,7 +184,7 @@ replace(bubble,'''        if item.associatedData.isSuspiciousPeer && firstMessag
                       firstMessage.author?.id == firstMessage.id.peerId, firstMessage.forwardInfo == nil,
                       let markup = replyMarkup, markup.rows.count == 1, markup.rows[0].buttons.count == 2 else { return false }
                 let payloads = markup.rows[0].buttons.compactMap { button -> Data? in
-                    guard case let .callback(requiresPassword, data) = button.action, !requiresPassword else { return nil }
+                    guard case let .callback(requiresPassword, data) = button.action, !requiresPassword, data.length == 29 else { return nil }
                     return data.makeData()
                 }
                 return xgLoginPair(payloads)
@@ -211,3 +229,11 @@ for giftKind in ["Stars", "Ton"]:
     old = "if message.id.peerId.namespace == Namespaces.Peer.CloudUser && message.id.peerId.id._internalGetInt64Value() == 777000 {"
     assert block.count(old) == 1
     write(serviceStrings, body[:start]+block.replace(old, 'if message.author == nil || compactAuthorName.isEmpty {')+body[end:])
+
+# A hidden media preview can leave the backdrop hidden across node reuse.
+# Only restore visibility for plain text when layout explicitly wants a bubble.
+replace(bubble, '        strongSelf.backgroundWallpaperNode.solidFill = bubbleFill', '''        if !hideBackground && !item.content.firstMessage.text.isEmpty && item.content.firstMessage.media.isEmpty {
+            strongSelf.backgroundNode.isHidden = false
+            strongSelf.backgroundWallpaperNode.isHidden = false
+        }
+        strongSelf.backgroundWallpaperNode.solidFill = bubbleFill''')

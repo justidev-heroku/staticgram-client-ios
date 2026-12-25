@@ -253,6 +253,7 @@ final class XGSendController: ViewController, AttachmentContainable {
         available.text = balances[kind].map { "Баланс  " + kind.format($0) + " " + kind.unit } ?? "Баланс пока недоступен"
         if let balance = balances[kind], value > balance { available.text = "Недостаточно средств" }
         if (note.text ?? "").utf16.count > sgMaxMoneyComment { available.text = "Максимум 256 символов" }
+        send.setImage(busy ? UIImage(systemName: "clock") : nil, for: .normal)
         send.backgroundColor = kind.tint
         send.tintColor = kind == .gram ? .white : .black
         send.setTitle(busy ? "Отправляем…" : "Отправить " + (value > 0 ? kind.format(value) + " " : "") + kind.unit, for: .normal)
@@ -286,13 +287,20 @@ final class XGSendController: ViewController, AttachmentContainable {
         } else { return }
         busy = true
         update()
-        operation.set((request |> timeout(30,queue: Queue.concurrentDefaultQueue(),alternate: .fail(.parse)) |> deliverOnMainQueue).start(next: { [weak self] _ in
+        operation.set((request |> timeout(30,queue: Queue.concurrentDefaultQueue(),alternate: .fail(.parse)) |> deliverOnMainQueue).start(next: { [weak self] result in
             guard let self else { return }
+            self.send.setImage(nil, for: .normal)
+            if self.embedded, !result.replayed, let window = self.icon.window, let image = self.icon.image, let peer = self.peer {
+                let account = self.context.account
+                let operation = xgFlightID(sender: account.peerId.id._internalGetInt64Value(), key: key, stars: draft.stars)
+                let origin = self.icon.convert(CGPoint(x: self.icon.bounds.midX, y: self.icon.bounds.midY), to: window)
+                XGTransferFlight.send(key: .init(account: account, peer: peer.id.id._internalGetInt64Value(), operation: operation), image: image, origin: origin, window: window)
+            }
             self.context.starsContext?.load(force: true)
             self.context.tonContext?.load(force: true)
             self.send.setTitle("Отправлено",for: .normal)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.35, animations: {
+            UIView.animate(withDuration: self.embedded || UIAccessibility.isReduceMotionEnabled ? 0 : 0.35, animations: {
                 self.icon.transform = CGAffineTransform(translationX: 0, y: -56).scaledBy(x: 1.5,y: 1.5)
                 self.icon.alpha = 0
             }, completion: { _ in

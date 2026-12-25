@@ -137,7 +137,7 @@ def test_native_actions_and_persistence(patched):
     bubble = (chat/'ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift').read_text()
     assert bubble.count('.xgTransferCard') == 2
     node = (chat/'ChatMessageTransferBubbleContentNode/Sources/ChatMessageTransferBubbleContentNode.swift').read_text()
-    assert "starsReceipt.map { !$0.outgoing }" in node and "starsCard ? String(amount)" in node
+    assert "starsReceipt.map { !$0.outgoing }" in node and "starsCard ? xgStarAmount(amount)" in node
     assert "xgGoldImage" in node and 'Wallet/CardChatGradient' in node
     assert 'xeroGramStarsReceiptController(' in (src/'TelegramUI/Sources/ChatController.swift').read_text()
 
@@ -211,3 +211,45 @@ def test_pinned_profile_and_icons(patched):
     for name in ['XGCrystal','XGDomain']:
         folder = patched/'submodules/TelegramUI/Images.xcassets/Wallet'/(name+'.imageset')
         assert (folder/json.loads((folder/'Contents.json').read_text())['images'][0]['filename']).read_bytes() == (assets/(name+'.png')).read_bytes()
+
+
+def test_receipt_flight_and_reuse(patched):
+    modules = patched / 'submodules'
+    flight = (modules / 'Display/Source/XGTransferFlight.swift').read_text()
+    assert 'matches.count == 1' in flight and 'target.key == key' in flight
+    assert 'UIAccessibility.isReduceMotionEnabled' in flight and 'retries > 0' in flight
+    assert 'weak var card' in flight and 'sprite.removeFromSuperview()' in flight
+    chat = modules / 'TelegramUI/Components/Chat'
+    bubble = (chat/'ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift').read_text()
+    assert 'firstMessage.media.isEmpty' in bubble and 'strongSelf.backgroundWallpaperNode.isHidden = false' in bubble
+    assert 'firstMessage.author?.id == firstMessage.id.peerId' in bubble
+    assert '777000' in bubble and 'firstMessage.forwardInfo == nil' in bubble
+    assert 'data.length == 29' in bubble and 'if !isSystemLogin { replyMarkup = nil }' in bubble
+    gift = (chat/'ChatMessageGiftBubbleContentNode/Sources/ChatMessageGiftBubbleContentNode.swift').read_text()
+    for icon in ('Wallet/XGCrystal', 'Premium/Stars/StarLarge'):
+        assert 'xgGiftAsset = "' + icon + '"' in gift
+    assert 'xgGiftImage.isHidden = true' in gift
+    receipt = (chat/'ChatMessageTransferBubbleContentNode/Sources/ChatMessageTransferBubbleContentNode.swift').read_text()
+    assert 'starsReceipt.amount, "", starsReceipt.transactionId' in receipt
+    assert 'XGTransferFlight.Key' in receipt and 'if !isIncoming' in receipt
+
+
+def test_wallet_paging_and_form(patched):
+    modules = patched / 'submodules'
+    ui = modules/'TelegramUI/Sources'
+    screen = (ui/'XGWalletHost.swift').read_text()
+    assert 'pager.disablesInteractiveTransitionGestureRecognizer = true' in screen
+    for handler in ['scrollViewDidEndDecelerating', 'scrollViewDidEndDragging', 'scrollViewDidEndScrollingAnimation']:
+        assert handler in screen
+    assert 'self.kind == currency' in screen and 'Chat/Input/Text/SendIcon' in screen
+    domains = (ui/'XeroGramDomainsController.swift').read_text()
+    assert 'sorting.trailingAnchor.constraint(equalTo: v.trailingAnchor)' in domains
+    assert 'Wallet/XGDomain' in domains and 'CallKitLogo' not in domains
+    form = (ui/'XGSendController.swift').read_text()
+    assert 'self.embedded, !result.replayed' in form and form.index('XGTransferFlight.send(') < form.index('self.busy = false')
+    assert 'xgShowFreshWarning(' in form
+    interpreter = (modules/'TelegramCore/Sources/State/Sync/UpdateInterpreter+Messages.swift').read_text()
+    assert 'type != "SESSION_TOO_FRESH" || xgShowFreshWarning(' in interpreter
+    assert 'isDropAuth: type.hasPrefix("AUTH_KEY_DROP_")' in interpreter
+    assert 'diamond.fill' not in (ui/'XGCardFace.swift').read_text()
+    assert 'Деньги' in (modules/'AttachmentUI/Sources/AttachmentPanel.swift').read_text()

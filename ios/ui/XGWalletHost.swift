@@ -1,4 +1,5 @@
 import UIKit
+import UIKitRuntimeUtils
 import Display
 import TelegramCore
 import SwiftSignalKit
