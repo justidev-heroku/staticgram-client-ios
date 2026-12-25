@@ -19,16 +19,32 @@ func xgRouteLink(_ raw: String, context: AccountContext, navigation: NavigationC
     case .invalid: return true
     }
     let peerId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(id))
+    let source = navigation?.topViewController
+    let hadSource = source != nil
+    let presentGlobally = navigation == nil
     func open(_ peer: EnginePeer) {
         guard peer.id == peerId else { return }
-        let controller: ViewController
-        if case let .card(_, rawKind) = link, let kind = SGWalletCardKind(rawValue: rawKind) {
-            controller = XGWalletHost(context: context, collections: false, profile: peer, kind: kind)
-        } else if let info = context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) {
-            controller = info
-        } else { return }
-        if let navigation { navigation.pushViewController(controller) }
-        else { context.sharedContext.presentGlobalController(controller, nil) }
+        if case let .card(_, rawKind) = link {
+            guard let kind = SGWalletCardKind(rawValue: rawKind) else { return }
+            let controller = XGWalletHost(context: context, collections: false, profile: peer, kind: kind)
+            if let navigation { navigation.pushViewController(controller) }
+            else { context.sharedContext.presentGlobalController(controller, nil) }
+            return
+        }
+        Task { @MainActor [weak navigation, weak source] in
+            guard let info = await context.sharedContext.makePeerInfoController(
+                context: context, updatedPresentationData: nil, peer: peer, mode: .generic,
+                avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil
+            ) else { return }
+            if presentGlobally {
+                context.sharedContext.presentGlobalController(info, nil)
+            } else {
+                // Peer lookup and Profile V2 creation can both outlive the source screen.
+                guard let navigation, !navigation.isBeingDismissed,
+                      !hadSource || source != nil, navigation.topViewController === source else { return }
+                navigation.pushViewController(info)
+            }
+        }
     }
     let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId)) |> deliverOnMainQueue).startStandalone(next: { peer in
         if let peer { open(peer) }
