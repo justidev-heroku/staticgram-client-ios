@@ -2,6 +2,20 @@ import Foundation
 
 @main struct ReportTest {
     static func main() throws {
+        let yes = Data("sgl1a".utf8) + Data(repeating: 1, count: 24)
+        let no = Data("sgl1d".utf8) + Data(repeating: 1, count: 24)
+        precondition(xgLoginPair([yes, no]))
+        for bad in [[], [yes], [no, yes], [yes, yes], [yes, no, no], [yes, Data()],
+                    [yes, Data("sgl1d".utf8) + Data(repeating: 2, count: 24)], [yes, Data(repeating: 1, count: 65536)]] {
+            precondition(!xgLoginPair(bad))
+        }
+        precondition(xgWaitMinutes("SESSION_TOO_FRESH_85454") == 1425)
+        precondition(xgWaitMinutes("SESSION_TOO_FRESH_1") == 1)
+        for suffix in ["", "-1", "0", "＋", "<b>1</b>", String(repeating: "1", count: 20000)] {
+            precondition(xgWaitMinutes("SESSION_TOO_FRESH_" + suffix) == nil)
+        }
+        precondition(xgFlightID(sender: 4, key: "key", stars: true) == "sgcard:4:key")
+        precondition(xgFlightID(sender: 4, key: "key", stars: false) == "d:key")
         precondition(XGLink.parse("xg://card?id=42&kind=1") == .card(42,1))
         precondition(XGLink.parse("https://xerogram.me/card?kind=0&id=42") == .card(42,0))
         precondition(XGLink.parse("xg://user?id=42") == .account(42))

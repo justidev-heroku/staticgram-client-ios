@@ -109,7 +109,7 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
     private lazy var main = xgButton("",self,#selector(primary))
     private lazy var domains = xgButton("Домены .ton     ›",self,#selector(openDomains))
     private lazy var share = xgButton("",self,#selector(shareCard),symbol: "square.and.arrow.up")
-    private lazy var transfer = xgButton("",self,#selector(chooseTarget),symbol: "paperplane")
+    private lazy var transfer = xgButton("",self,#selector(chooseTarget))
     private var transactions: [StarsContext.State.Transaction] = []
     private var transactionsContext: StarsTransactionsContext?
     private let historyRequest = MetaDisposable(), cardRequest = MetaDisposable(), actionRequest = MetaDisposable()
@@ -161,6 +161,9 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
         for b in [back,scanner,menu,share,transfer] { b.tintColor = isPreview ? .white : .label }
         scanner.isHidden = isPreview
         pageBox.clipsToBounds = true
+        transfer.setImage(UIImage(bundleImageName: "Chat/Input/Text/SendIcon")?.withRenderingMode(.alwaysTemplate), for: .normal)
+        pager.disablesInteractiveTransitionGestureRecognizer = true
+        pager.isDirectionalLockEnabled = true
         pager.isPagingEnabled = true
         pager.clipsToBounds = false
         pager.showsHorizontalScrollIndicator = false
@@ -311,6 +314,12 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
         share.frame = CGRect(x: w-122,y: headerHeight-60,width: 50,height: 48)
         transfer.frame = share.frame.offsetBy(dx: 56,dy: 0)
     }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { scrollViewDidEndDecelerating(scrollView) }
+    }
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        scrollViewDidEndDecelerating(scrollView)
+    }
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         if scrollView === pager { select(Int((pager.contentOffset.x / max(1,pager.frame.width)).rounded())) }
     }
@@ -432,13 +441,14 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
         history.reloadData()
     }
     private func loadTransactions() {
+        let currency = kind
         let feed = context.engine.payments.peerStarsTransactionsContext(subject: .peer(peerId: context.account.peerId,ton: kind == .gram),mode: .all)
         transactionsContext = feed
         transactions = []
         more = false
         history.reloadData()
         historyRequest.set((feed.state |> deliverOnMainQueue).start(next: { [weak self] state in
-            guard let self else { return }
+            guard let self, self.kind == currency else { return }
             self.transactions = state.transactions
             self.more = state.canLoadMore && !state.isLoading
             self.history.reloadData()
@@ -456,7 +466,13 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
         let tx = transactions[indexPath.row]
         let value = tx.count.amount.value
         let amount = UILabel()
-        amount.text = (value > 0 ? "+" : "") + kind.format(value) + (kind == .gram ? " ◆" : " ★")
+        let price = NSMutableAttributedString(string: (value > 0 ? "+" : "") + kind.format(value) + " ")
+        let symbol = NSTextAttachment()
+        symbol.image = kind.glyph
+        symbol.bounds = CGRect(x: 0,y: -3,width: 18,height: 18)
+        price.append(NSAttributedString(attachment: symbol))
+        amount.attributedText = price
+        amount.accessibilityLabel = kind.format(value) + " " + kind.unit
         amount.font = .monospacedDigitSystemFont(ofSize: 15,weight: .semibold)
         amount.textColor = value > 0 ? .systemGreen : .systemRed
         amount.adjustsFontSizeToFitWidth = true

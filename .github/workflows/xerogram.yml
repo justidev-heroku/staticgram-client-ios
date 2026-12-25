@@ -34,7 +34,7 @@ jobs:
           echo "CACHE_BASE=xg-v1-$RUNNER_ARCH-$version-$UPSTREAM-" >> "$GITHUB_ENV"
           cd overlay
           xcrun swiftc -frontend -parse ios/ui/*.swift ios/core/*.swift ios/api/*.swift ios/assets/*.swift
-          xcrun swiftc ios/assets/XGDiagnostic.swift ios/ui/XGInput.swift ios/ci/CrashTest.swift -o "$RUNNER_TEMP/verify"
+          xcrun swiftc ios/assets/XGDiagnostic.swift ios/ui/XGInput.swift ios/core/XGValidation.swift ios/ci/CrashTest.swift -o "$RUNNER_TEMP/verify"
           "$RUNNER_TEMP/verify"
       - name: Prepare pinned Telegram-iOS sources
         run: |

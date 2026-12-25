@@ -146,6 +146,13 @@ public func sgMoneyErrorText(_ error: SGMoneyError, russian: Bool) -> String {
     func t(_ ru: String, _ en: String) -> String {
         return russian ? ru : en
     }
+    if code.hasPrefix("SESSION_TOO_FRESH") {
+        guard let minutes = xgWaitMinutes(code) else {
+            return t("На новом устройстве переводы временно недоступны. Попробуйте позже.", "Transfers are temporarily unavailable on this new device. Try again later.")
+        }
+        let wait = russian ? "\(minutes / 60) ч \(minutes % 60) мин" : "\(minutes / 60) h \(minutes % 60) min"
+        return t("После входа на новом устройстве переводы временно недоступны. Осталось \(wait). Можно отправить с устройства, где вы вошли раньше.", "Transfers are temporarily unavailable on this new device. Try again in \(wait) or use your earlier device.")
+    }
     if code.hasPrefix("STARS_TRANSFER_COMMENT_PRICE_") || code.hasPrefix("GRAM_TRANSFER_COMMENT_PRICE_") {
         let price = code.components(separatedBy: "_").last ?? ""
         return t("Получатель берёт \(price) за комментарий. Отправьте без комментария.", "The recipient charges \(price) for a comment. Send without a comment.")
@@ -199,4 +206,23 @@ public func sgTransferNft(account: Account, address: String, recipient: SGNftRec
         |> mapError(sgMoneyError)
     }
     |> timeout(20, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.parse))
+}
+
+// A single rejection can arrive as both a method error and an MTProto popup.
+// Pair opposite events only. A second attempt can still report its own error.
+private let xgFreshEvents = Atomic<[PeerId: (popup: Bool, time: TimeInterval)]>(value: [:])
+public func xgShowFreshWarning(account: PeerId, popup: Bool) -> Bool {
+    let now = ProcessInfo.processInfo.systemUptime
+    var show = true
+    let _ = xgFreshEvents.modify { events in
+        var live = events.filter { now - $0.value.time < 4 }
+        if let last = live[account], last.popup != popup {
+            live.removeValue(forKey: account)
+            show = false
+        } else {
+            live[account] = (popup, now)
+        }
+        return live
+    }
+    return show
 }

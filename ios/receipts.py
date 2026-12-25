@@ -155,3 +155,59 @@ replace(transfer, "        self.renderedFiatState = fiatState\n        self.requ
             return
         }
         self.requestWalletFiatUpdateIfNeeded()''')
+
+# Preserve the suspicious-peer filter for everything except the server's signed login pair.
+replace(bubble,'''        if item.associatedData.isSuspiciousPeer && firstMessage.effectivelyIncoming(item.context.account.peerId) {
+            replyMarkup = nil
+        }''','''        if item.associatedData.isSuspiciousPeer && firstMessage.effectivelyIncoming(item.context.account.peerId) {
+            let isSystemLogin: Bool = {
+                guard firstMessage.id.peerId.namespace == Namespaces.Peer.CloudUser,
+                      firstMessage.id.peerId.id._internalGetInt64Value() == 777000,
+                      firstMessage.author?.id == firstMessage.id.peerId, firstMessage.forwardInfo == nil,
+                      let markup = replyMarkup, markup.rows.count == 1, markup.rows[0].buttons.count == 2 else { return false }
+                let payloads = markup.rows[0].buttons.compactMap { button -> Data? in
+                    guard case let .callback(requiresPassword, data) = button.action, !requiresPassword else { return nil }
+                    return data.makeData()
+                }
+                return xgLoginPair(payloads)
+            }()
+            if !isSystemLogin { replyMarkup = nil }
+        }''')
+
+gift = chatComponents+"ChatMessageGiftBubbleContentNode/Sources/ChatMessageGiftBubbleContentNode.swift"
+replace(gift,'    private let animationNode: AnimatedStickerNode','''    private let xgGiftImage = UIImageView()
+    private let animationNode: AnimatedStickerNode''')
+replace(gift,'                var months: Int32 = 3','''                var xgGiftAsset: String?
+                var months: Int32 = 3''')
+for action, asset in [('giftStars(_, _, count, _, _, _)','Premium/Stars/StarLarge'),('giftTon(_, amount, _, cryptoAmount, _)','Wallet/XGCrystal')]:
+    key = '                        case let .'+action+':'
+    replace(gift,key,key+'\n                            xgGiftAsset = "'+asset+'"')
+replace(gift,'                            strongSelf.animationNode.frame = animationFrame','''                            strongSelf.animationNode.frame = animationFrame
+                            if let asset = xgGiftAsset, !isStoryEntity {
+                                let fallback = strongSelf.xgGiftImage
+                                if fallback.superview == nil {
+                                    strongSelf.view.addSubview(fallback)
+                                    fallback.contentMode = .scaleAspectFit
+                                }
+                                if isFirstTime || strongSelf.currentAnimationSourceId != animationSourceId || animationSourceId == nil || fallback.image == nil {
+                                    fallback.image = UIImage(bundleImageName: asset)?.withRenderingMode(.alwaysOriginal)
+                                    fallback.isHidden = false
+                                }
+                                fallback.frame = animationFrame.insetBy(dx: 24, dy: 24).offsetBy(dx: 0, dy: 8)
+                            } else {
+                                strongSelf.xgGiftImage.removeFromSuperview()
+                                strongSelf.xgGiftImage.image = nil
+                            }''')
+replace(gift,'''                                strongSelf.animationNode.started = { [weak self] in
+                                    if let strongSelf = self {''','''                                strongSelf.animationNode.started = { [weak self] in
+                                    if let strongSelf = self {
+                                        strongSelf.xgGiftImage.isHidden = true''')
+serviceStrings = "submodules/TelegramStringFormatting/Sources/ServiceMessageStrings.swift"
+for giftKind in ["Stars", "Ton"]:
+    body = read(serviceStrings)
+    start = body.index("            case let .gift"+giftKind+"(")
+    end = body.index("\n            case ",start+1)
+    block = body[start:end]
+    old = "if message.id.peerId.namespace == Namespaces.Peer.CloudUser && message.id.peerId.id._internalGetInt64Value() == 777000 {"
+    assert block.count(old) == 1
+    write(serviceStrings, body[:start]+block.replace(old, 'if message.author == nil || compactAuthorName.isEmpty {')+body[end:])

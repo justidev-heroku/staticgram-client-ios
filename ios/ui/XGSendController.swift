@@ -51,7 +51,7 @@ final class XGSendController: ViewController, AttachmentContainable {
     private let peer: EnginePeer?
     private let address: String?
     private let embedded: Bool
-    private let tabs = UISegmentedControl(items: ["★  Stars","◆  GRAM"])
+    private let tabs = UISegmentedControl(items: ["Stars","GRAM"])
     private let amount = UITextField(), note = UITextField()
     private let unit = UILabel(), available = UILabel(), receiver = UILabel(), detail = UILabel()
     private let icon = UIImageView()
@@ -84,6 +84,16 @@ final class XGSendController: ViewController, AttachmentContainable {
         let close = xgButton("Закрыть",self,#selector(cancel))
         close.isHidden = embedded
         tabs.selectedSegmentIndex = kind == .gram ? 1 : 0
+        for (index, currency) in [SGWalletCardKind.stars, .gram].enumerated() {
+            let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: UIColor.label]
+            let text = currency.unit as NSString
+            let size = CGSize(width: ceil(text.size(withAttributes: attrs).width) + 26, height: 24)
+            let image = UIGraphicsImageRenderer(size: size).image { _ in
+                currency.glyph?.draw(in: CGRect(x: 0, y: 1, width: 22, height: 22))
+                text.draw(at: CGPoint(x: 26, y: 3), withAttributes: attrs)
+            }
+            tabs.setImage(image.withRenderingMode(.alwaysOriginal), forSegmentAt: index)
+        }
         tabs.isHidden = address != nil
         tabs.addTarget(self, action: #selector(changeKind), for: .valueChanged)
         receiver.text = peer?.debugDisplayTitle ?? "Адрес кошелька"
@@ -93,7 +103,7 @@ final class XGSendController: ViewController, AttachmentContainable {
         detail.numberOfLines = 2
         detail.lineBreakMode = .byCharWrapping
         let initials = UILabel()
-        initials.text = peer.map { String($0.debugDisplayTitle.prefix(1)).uppercased() } ?? "◆"
+        initials.text = peer.map { String($0.debugDisplayTitle.prefix(1)).uppercased() } ?? "@"
         initials.textAlignment = .center
         initials.backgroundColor = .systemBlue
         initials.textColor = .white
@@ -114,7 +124,9 @@ final class XGSendController: ViewController, AttachmentContainable {
         icon.widthAnchor.constraint(equalToConstant: 38).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 42).isActive = true
         amount.placeholder = "0"
-        amount.textAlignment = .right
+        amount.textAlignment = .center
+        amount.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        amount.widthAnchor.constraint(greaterThanOrEqualToConstant: 38).isActive = true
         amount.font = .monospacedDigitSystemFont(ofSize: 48, weight: .semibold)
         amount.adjustsFontSizeToFitWidth = true
         amount.minimumFontSize = 14
@@ -125,6 +137,15 @@ final class XGSendController: ViewController, AttachmentContainable {
         row.spacing = 8
         row.alignment = .center
         row.heightAnchor.constraint(equalToConstant: 74).isActive = true
+        let centered = UIView()
+        row.translatesAutoresizingMaskIntoConstraints = false
+        centered.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.centerXAnchor.constraint(equalTo: centered.centerXAnchor),
+            row.leadingAnchor.constraint(greaterThanOrEqualTo: centered.leadingAnchor),
+            row.topAnchor.constraint(equalTo: centered.topAnchor),
+            row.bottomAnchor.constraint(equalTo: centered.bottomAnchor)
+        ])
         note.placeholder = "Комментарий (необязательно)"
         note.textAlignment = .center
         note.backgroundColor = .tertiarySystemFill
@@ -143,7 +164,7 @@ final class XGSendController: ViewController, AttachmentContainable {
         available.numberOfLines = 2
         available.font = .preferredFont(forTextStyle: .subheadline)
         swap.backgroundColor = .tertiarySystemFill
-        let stack = UIStackView(arrangedSubviews: [close,tabs,panel,row,swap,note,available,send])
+        let stack = UIStackView(arrangedSubviews: [close,tabs,panel,centered,swap,note,available,send])
         stack.axis = .vertical
         stack.spacing = 16
         stack.setCustomSpacing(32, after: panel)
@@ -218,13 +239,14 @@ final class XGSendController: ViewController, AttachmentContainable {
     @objc private func update() {
         let key: UIKeyboardType = kind == .stars && !rubles ? .numberPad : .decimalPad
         if amount.keyboardType != key { amount.keyboardType = key; amount.reloadInputViews() }
+        amount.invalidateIntrinsicContentSize()
         icon.image = kind.glyph
         icon.tintColor = kind.tint
         unit.text = rubles ? "₽" : kind.unit
         unit.textColor = kind.tint
         detail.textColor = kind.tint
         let value = XGPayment.parse(amount.text ?? "", stars: kind == .stars, rubleRate: rubles ? rate : nil) ?? 0
-        if !rubles && rate == nil { rate = kind.rubRate(context) }
+        if !rubles { rate = kind.rubRate(context) }
         swap.isHidden = rate == nil
         let converted = rubles ? kind.format(value) + " " + kind.unit : kind.fiat(value,rate: rate) ?? ""
         swap.setTitle(converted + " ⇅", for: .normal)
@@ -233,7 +255,7 @@ final class XGSendController: ViewController, AttachmentContainable {
         if (note.text ?? "").utf16.count > sgMaxMoneyComment { available.text = "Максимум 256 символов" }
         send.backgroundColor = kind.tint
         send.tintColor = kind == .gram ? .white : .black
-        send.setTitle(busy ? "Отправляем…" : "Отправить " + kind.unit, for: .normal)
+        send.setTitle(busy ? "Отправляем…" : "Отправить " + (value > 0 ? kind.format(value) + " " : "") + kind.unit, for: .normal)
         send.isEnabled = !busy && payment != nil
         send.alpha = send.isEnabled || busy ? 1 : 0.45
         isModalInPresentation = busy
@@ -281,6 +303,7 @@ final class XGSendController: ViewController, AttachmentContainable {
             guard let self else { return }
             self.busy = false
             self.update()
+            if error.code.hasPrefix("SESSION_TOO_FRESH"), !xgShowFreshWarning(account: self.context.account.peerId, popup: false) { return }
             self.xgMessage(error == .parse ? "Статус неизвестен. Проверьте историю. Повтор в этой форме использует тот же номер операции." : sgMoneyErrorText(error,russian: true))
         }))
     }

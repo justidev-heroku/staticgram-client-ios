@@ -11,15 +11,15 @@ extension SGWalletCardKind {
     var unit: String { self == .gram ? "GRAM" : "Stars" }
     var tint: UIColor { self == .gram ? .systemBlue : UIColor(rgb: 0xf6a90d) }
     var glyph: UIImage? {
-        self == .stars ? UIImage(bundleImageName: "Premium/Stars/StarLarge") : UIImage(systemName: "diamond.fill")
+        UIImage(bundleImageName: self == .stars ? "Premium/Stars/StarLarge" : "Wallet/XGCrystal")?.withRenderingMode(.alwaysOriginal)
     }
     func format(_ value: Int64) -> String {
         let parts = (self == .gram ? sgFormatGram(value) : String(value)).split(separator: ".")
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
-        formatter.groupingSeparator = ","
+        formatter.groupingSeparator = " "
         let whole = formatter.string(from: NSNumber(value: Int64(parts[0]) ?? 0)) ?? String(parts[0])
-        return whole + (parts.count > 1 ? "." + parts[1] : "")
+        return (parts[0] == "-0" ? "-0" : whole) + (parts.count > 1 ? "," + parts[1] : "")
     }
     func rubRate(_ context: AccountContext) -> Double? {
         let config = context.currentAppConfiguration.with { $0 }.data

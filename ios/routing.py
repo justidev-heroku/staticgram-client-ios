@@ -24,3 +24,11 @@ sub(menu, r'                    case \.money:\n.*?(?=                    case \.
 chat = "submodules/TelegramUI/Sources/ChatController.swift"
 replace(chat, "guard WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {\n                                self.present(UndoOverlayController", 'guard transactionId.hasPrefix("d:") || WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {\n                                self.present(UndoOverlayController')
 replace("submodules/TextFormat/Sources/GenerateTextEntities.swift", 'if url.scheme != "tg" {', 'if url.scheme != "tg" && url.scheme?.lowercased() != "xg" {')
+panel = "submodules/AttachmentUI/Sources/AttachmentPanel.swift"
+for prefix in ["name = strings", "accessibilityTitle = self.presentationData.strings"]:
+    replace(panel, prefix+".Attachment_Money", prefix+'.baseLanguageCode.hasPrefix("ru") ? "Деньги" : '+prefix.split(" = ")[1]+'.Attachment_Money')
+replace("submodules/TelegramCore/Sources/State/Sync/UpdateInterpreter+Messages.swift",
+        '            updatedState.addDisplayAlert(text, isDropAuth: type.hasPrefix("AUTH_KEY_DROP_"))',
+        '''            if type != "SESSION_TOO_FRESH" || xgShowFreshWarning(account: accountPeerId, popup: true) {
+                updatedState.addDisplayAlert(text, isDropAuth: type.hasPrefix("AUTH_KEY_DROP_"))
+            }''')

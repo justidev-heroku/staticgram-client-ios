@@ -58,7 +58,7 @@ private final class SGDomainsController: UITableViewController {
         let tile = UIView()
         tile.backgroundColor = UIColor(red: 0.94, green: 0.28, blue: 0.13, alpha: 1)
         tile.layer.cornerRadius = 21
-        let logo = UIImageView(image: UIImage(bundleImageName: "Call/CallKitLogo")?.withRenderingMode(.alwaysTemplate))
+        let logo = UIImageView(image: UIImage(bundleImageName: "Wallet/XGDomain")?.withRenderingMode(.alwaysOriginal))
         logo.contentMode = .scaleAspectFit
         logo.tintColor = .white
         logo.frame = CGRect(x: 45, y: 18, width: 48, height: 48)
@@ -178,8 +178,15 @@ private final class SGDomainsController: UITableViewController {
         label.text = section == 0 ? tr("Мои домены","My Domains") : tr("Продаются","For Sale")
         v.addSubview(label)
         if section == 1 {
-            sorting.frame = CGRect(x: 16,y: 42,width: tableView.bounds.width-32,height: 34)
+            sorting.removeFromSuperview()
+            sorting.translatesAutoresizingMaskIntoConstraints = false
             v.addSubview(sorting)
+            NSLayoutConstraint.activate([
+                sorting.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+                sorting.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+                sorting.topAnchor.constraint(equalTo: v.topAnchor, constant: 42),
+                sorting.heightAnchor.constraint(equalToConstant: 34)
+            ])
         }
         return v
     }
