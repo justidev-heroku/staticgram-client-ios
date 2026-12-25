@@ -382,3 +382,66 @@ def test_new_app_icons(patched):
         assert len(files)==12
         for f in files:
             assert f.read_bytes()[16:24]==(app/'New2.alticon'/f.name.replace(name,'New2')).read_bytes()[16:24]
+
+
+def test_mascot_and_clock_are_mutually_exclusive(patched, tmp_path):
+    """Run the exact frame selection function without UIKit, including interrupted swipes."""
+    rm = patched / 'submodules/RMIntro/Sources'
+    view = (rm/'platform/ios/RMIntroViewController.m').read_text()
+    scene = (rm/'core/animations.c').read_text()
+    assert 'set_page([self xgSyncIntroFrame]);' in view
+    assert 'BOOL hidden = frame.page != 0;' in view
+    assert 'self.xgMascot.hidden = hidden;' in view
+    assert 'self.xgMascot.alpha = frame.opacity;' in view
+    draw = scene.split('glClear(GL_COLOR_BUFFER_BIT);', 1)[1]
+    guard, clock = draw.split('draw_textured_shape(&fast_body, main_matrix, NORMAL);', 1)
+    assert 'if (current_page == 0) {\n        prev_page = current_page;\n        return;' in guard
+    assert 'else if (current_page == 1)' in clock
+    assert 'draw_textured_shape(&fast_body, main_matrix, NORMAL);' in clock
+    code = view[view.index('typedef struct {\n    int page;'):view.index('@implementation RMIntroViewController')]
+    driver = tmp_path / 'intro.c'
+    driver.write_text('#include <assert.h>\n' + code + """
+int main(void) {
+    for (int page = 0; page <= 1; ++page) {
+        for (int direction = -1; direction <= 1; direction += 2) {
+            for (int step = -200; step <= 1200; ++step) {
+                double position = (direction > 0 ? step : 1000-step) / 1000.0;
+                XGIntroFrame f = xgIntroFrame(page, position);
+                assert(f.opacity >= 0.0 && f.opacity <= 1.0);
+                if (position <= 0.0) assert(f.opacity == 1.0);
+                if (position < 0.5) assert(f.page == 0 && f.opacity > 0.0);
+                else assert(f.page == 1 && f.opacity == 0.0);
+            }
+        }
+    }
+    for (int page = 2; page < 6; ++page) {
+        XGIntroFrame f = xgIntroFrame(page, page-0.8);
+        assert(f.page == page && f.opacity == 0.0);
+    }
+    return 0;
+}
+""")
+    binary = tmp_path / 'intro'
+    subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', str(driver), '-o', str(binary)],
+                   check=True, timeout=30)
+    subprocess.run([str(binary)], check=True, timeout=10)
+
+
+def test_gram_emoji_source_and_tint(patched):
+    import gzip
+    import hashlib
+    assets = ROOT / 'ios/assets'
+    raw = (assets/'sources/Gram.tgs').read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == '722c73d1c64fd6b5e2dbdef1e91cf0a3f133942423663906e945eee1a9df867d'
+    vector = json.loads(gzip.decompress(raw))
+    assert vector['op'] - vector['ip'] == 1
+    raster = (assets/'XGCrystal.png').read_bytes()
+    assert raster[16:26] == (288).to_bytes(4, 'big') * 2 + bytes([8, 6])
+    assert hashlib.sha256(raster).hexdigest() == 'c00998d3bf13cc9d6c63a04ff0d41ab6321d429c8a1cf30a064153f73ab45305'
+    peer = patched/'submodules/TelegramUI/Components/PeerInfo'
+    for name in ['PeerInfoScreen/Sources/PeerInfoHeaderNode.swift', 'ProfileScreen/Sources/ProfileHeaderView.swift']:
+        header = (peer/name).read_text()
+        assert 'stars ? .alwaysOriginal : .alwaysTemplate' in header
+        assert 'Wallet/XGCrystal' in header
+    assert 'button.tintColor = colors.pillText' in (peer/'ProfileScreen/Sources/ProfileHeaderView.swift').read_text()
+    assert 'b.tintColor = balanceTextColor' in (peer/'PeerInfoScreen/Sources/PeerInfoHeaderNode.swift').read_text()

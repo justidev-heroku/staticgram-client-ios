@@ -93,20 +93,53 @@ def intro(root, assets, replace):
     replace(header, "@property (nonatomic) CGRect defaultFrame;", """@property (nonatomic) CGRect defaultFrame;
 @property (nonatomic, strong) UIView *xgMascot;
 @property (nonatomic, copy) void (^xgPlayMascot)(BOOL enabled);""")
-    replace(view, "- (void)startTimer\n{", """- (void)xgUpdateMascot:(CGFloat)offset {
-    CGFloat progress = MAX(0.0, MIN(1.0, offset * 1.65));
-    self.xgMascot.alpha = 1.0 - progress;
-    self.xgMascot.hidden = progress >= 1.0;
-    if (self.xgPlayMascot) {
-        self.xgPlayMascot(_updateAndRenderTimer != nil && progress < 1.0);
+    # The upstream clock is also drawn below the old sphere on the way back.
+    # Clearing page zero before the GL passes keeps that clock off the sticker.
+    replace(scene, "    glClear(GL_COLOR_BUFFER_BIT);", """    glClear(GL_COLOR_BUFFER_BIT);
+    if (current_page == 0) {
+        prev_page = current_page;
+        return;
+    }""")
+    replace(view, "@implementation RMIntroViewController", """typedef struct {
+    int page;
+    double opacity;
+} XGIntroFrame;
+
+static XGIntroFrame xgIntroFrame(int page, double position) {
+    // When dragging, the native page may lead or lag the visible slide.
+    if (page > 1) {
+        return (XGIntroFrame){page, 0.0};
     }
+    if (position >= 0.5) {
+        return (XGIntroFrame){1, 0.0};
+    }
+    double t = position > 0.0 ? position * 2.0 : 0.0;
+    return (XGIntroFrame){0, 1.0 - t * t * (3.0 - 2.0 * t)};
+}
+
+@implementation RMIntroViewController""")
+    replace(view, "- (void)startTimer\n{", """- (int)xgSyncIntroFrame {
+    UIScrollView *scrollView = _pageScrollView;
+    CGFloat position = scrollView.bounds.size.width > 0.0
+        ? scrollView.contentOffset.x / scrollView.bounds.size.width : _currentPage;
+    XGIntroFrame frame = xgIntroFrame((int)_currentPage, position);
+    BOOL hidden = frame.page != 0;
+    if (self.xgMascot.hidden != hidden) {
+        self.xgMascot.hidden = hidden;
+        if (self.xgPlayMascot) {
+            self.xgPlayMascot(!hidden && _updateAndRenderTimer != nil);
+        }
+    }
+    self.xgMascot.alpha = frame.opacity;
+    return frame.page;
 }
 
 - (void)startTimer
 {""")
     replace(view, "        [[NSRunLoop mainRunLoop] addTimer:_updateAndRenderTimer forMode:NSRunLoopCommonModes];",
             """        [[NSRunLoop mainRunLoop] addTimer:_updateAndRenderTimer forMode:NSRunLoopCommonModes];
-        [self xgUpdateMascot:_currentPage];""")
+        [self xgSyncIntroFrame];
+        if (self.xgPlayMascot) { self.xgPlayMascot(!self.xgMascot.hidden); }""")
     replace(view, "        [_updateAndRenderTimer invalidate];", """        if (self.xgPlayMascot) { self.xgPlayMascot(NO); }
         [_updateAndRenderTimer invalidate];""")
     replace(view, "            [strongSelf loadGL];", """            if (strongSelf.viewIfLoaded.window == nil) { return; }
@@ -120,10 +153,7 @@ def intro(root, assets, replace):
         }""")
     replace(view, "    [_glkView removeFromSuperview];", """    [self.xgMascot removeFromSuperview];
     [_glkView removeFromSuperview];""")
-    replace(view, "    set_scroll_offset((float)offset);", """    if (scrollView == _pageScrollView && scrollView.bounds.size.width > 0) {
-        [self xgUpdateMascot:scrollView.contentOffset.x / scrollView.bounds.size.width];
-    }
-    set_scroll_offset((float)offset);""")
+    replace(view, "    set_page((int)_currentPage);", "    set_page([self xgSyncIntroFrame]);")
     replace(view, "    UIImage *image = _glkView.snapshot;", """    if (self.xgMascot && !self.xgMascot.hidden) {
         UIView *snapshot = [_glkView snapshotViewAfterScreenUpdates:NO];
         if (snapshot) {
