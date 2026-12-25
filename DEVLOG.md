@@ -42,3 +42,7 @@
 ### 2026-12-25 · XeroGram iOS
 Запуск 51788105682, попытка 1, отменён через 15 минут ожидания xcode-27. GitHub не назначил машину.
 Ни один шаг CI не начался, артефактов нет. Повторный запуск требует согласования.
+
+### 2026-12-25 · XeroGram iOS
+Сборка №4 остановилась из-за отсутствующего метода exportMetadata. В ios/diagnostics.py подключил XGCrashExport.swift к DebugSettingsUI.
+В архив по запросу пользователя попадают crash.json и build.json. Для второго файла JSONEncoder кодирует только report.metadata.
