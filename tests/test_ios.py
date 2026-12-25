@@ -300,3 +300,28 @@ def test_crash_archive_uses_pinned_metadata(patched):
     check = next(s for s in steps if helper in s.get('run', ''))
     assert model in check['run'] and 'swiftc -typecheck' in check['run']
     assert steps.index(check) < next(i for i,s in enumerate(steps) if s.get('id') == 'compile')
+
+
+def test_dynamic_dc(patched):
+    network = (patched / "submodules/TelegramCore/Sources/Network/Network.swift").read_text()
+    config = (patched / "submodules/TelegramCore/Sources/State/ManagedConfigurationUpdates.swift").read_text()
+    tcp = (patched / "submodules/MtProtoKit/Sources/MTTcpConnection.m").read_text()
+    assert all(f'{i}: ["dc.xerogram.me"]' in network for i in range(1, 6))
+    assert 'MTDatacenterAddress(ip: "dc.xerogram.me", port: 12463,' in config
+    assert 'NSString *addressIp = @"dc.xerogram.me";' in tcp
+    assert 'initWithIp:addressIp port:12463' in tcp
+    assert 'const char domain[] = "dc.xerogram.me";' in tcp and 'req.AddrType = 3;' in tcp
+    assert 'connectToHost:connectionData.ip' in tcp
+    assert 'inet_aton(_scheme.address.ip' not in tcp
+    assert '2.27.42.157' not in network + config + tcp
+
+
+@pytest.mark.parametrize("host,port", [("", 12463), ("dc.xerogram.me", 443),
+    ("dc.xerogram.me", 12463.0), ("dc.xerogram.me", True), ("дс.xerogram.me", 12463),
+    ('"><script>.xerogram.me', 12463), ("a" * 100000, 12463), (None, 12463)])
+def test_invalid_dc_config(tmp_path, host, port):
+    from ios.endpoint import endpoint
+    path = tmp_path / "dc.json"
+    path.write_text(json.dumps(dict(host=host, port=port)))
+    with pytest.raises(ValueError):
+        endpoint(path)

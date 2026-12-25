@@ -8,7 +8,8 @@ import sys
 
 ROOT = os.path.abspath(sys.argv[1])
 PATCHES = os.path.dirname(os.path.abspath(__file__))
-PORT = 12463
+from endpoint import endpoint
+host, PORT = endpoint()
 APP_NAME = "XeroGram"
 assert json.loads((Path(ROOT)/"versions.json").read_text())["app"] == "13.2.1"
 
@@ -46,7 +47,6 @@ def sub(rel, pattern, new, count=1, flags=re.S):
 
 
 NET = "submodules/TelegramCore/Sources/Network/Network.swift"
-host = "2.27.42.157"
 seed = ", ".join(f'{i}: ["{host}"]' for i in range(1, 6))
 sub(NET,
     r"let seedAddressList: \[Int: \[String\]\]\s*\n\s*if testingEnvironment \{.*?\n\s*\}\s*else\s*\{.*?\n\s*\]\s*\n\s*\}",
@@ -58,7 +58,21 @@ replace(NET,
 sub(NET, r"context\.setDiscoverBackupAddressListSignal\(MTBackupAddressSignals\.fetchBackupIps\([^\n]*\)\)", "let _ = wrappedAdditionalSource")
 replace(NET, "context: context, factory: arguments.networkEngineFactory, settings: networkEngine.settings", "context: context, factory: nil, settings: networkEngine.settings")
 config = "submodules/TelegramCore/Sources/State/ManagedConfigurationUpdates.swift"
-replace(config, "MTDatacenterAddress(ip: ipAddress, port: UInt16(port),", 'MTDatacenterAddress(ip: "' + host + '", port: 12463,')
+replace(config, "MTDatacenterAddress(ip: ipAddress, port: UInt16(port),",
+        f'MTDatacenterAddress(ip: "{host}", port: {PORT},')
+# Cached addresses can predate the domain. Use the same host for direct
+# connections and SOCKS destinations, keeping explicit proxy settings intact.
+tcp = "submodules/MtProtoKit/Sources/MTTcpConnection.m"
+replace(tcp, "NSString *addressIp = _scheme.address.ip;", f'NSString *addressIp = @"{host}";')
+replace(tcp, "initWithIp:addressIp port:_scheme.address.port", f"initWithIp:addressIp port:{PORT}")
+replace(tcp, "_mtpIp = _scheme.address.ip;", f'_mtpIp = @"{host}";')
+replace(tcp, "_mtpPort = _scheme.address.port;", f"_mtpPort = {PORT};")
+sub(tcp, r"req\.AddrType = 1;\s*struct in_addr ip4;\s*inet_aton\(_scheme\.address\.ip\.UTF8String, &ip4\);\s*req\.DestAddr\.IPv4 = ip4;\s*req\.DestPort = _scheme\.address\.port;",
+    f'''req.AddrType = 3;
+    const char domain[] = "{host}";
+    req.DestAddr.DomainLen = sizeof(domain) - 1;
+    memcpy(req.DestAddr.Domain, domain, sizeof(domain) - 1);
+    req.DestPort = {PORT};''')
 replace(config, "let (flags, id, ipAddress, port, secret) =", "let (flags, id, _, _, secret) =")
 # ---------------------------------------------------------------- 2. RSA
 with open(os.path.join(PATCHES, "assets/server_rsa.pub"), encoding="ascii") as f:
