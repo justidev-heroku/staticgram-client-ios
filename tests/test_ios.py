@@ -228,7 +228,7 @@ def test_pinned_profile_and_icons(patched):
     variants = {p.stem for p in (patched/'Telegram/Telegram-iOS').glob('*.alticon')}
     assert variants == {'BlueIcon'} | {p.stem for p in (assets/'variants').glob('*.png')}
     images = [assets/'XeroGramIcon1024.png', *(assets/'variants').glob('*.png')]
-    assert len({p.read_bytes() for p in images}) == 12
+    assert len({p.read_bytes() for p in images}) == 15
     for p in images:
         assert p.read_bytes()[16:24] == (1024).to_bytes(4, 'big')*2
     for name in ['XGCrystal','XGDomain']:
@@ -325,3 +325,51 @@ def test_invalid_dc_config(tmp_path, host, port):
     path.write_text(json.dumps(dict(host=host, port=port)))
     with pytest.raises(ValueError):
         endpoint(path)
+
+
+def test_login_is_not_country_dependent(patched):
+    ui = patched/'submodules/AuthorizationUI/Sources'
+    entry = (ui/'AuthorizationSequencePhoneEntryController.swift').read_text()
+    node = (ui/'AuthorizationSequencePhoneEntryControllerNode.swift').read_text()
+    assert 'self.account == nil ? !number.isEmpty : self.controllerNode.xgLoginNumberReady' in entry
+    assert 'self.account == nil ? hasNumber : self.xgLoginNumberReady' in node
+    assert '(1...15).contains(digits.count)' in node
+    assert 'self.phoneAndCountryNode.phoneInputNode.number = exact' in node
+    assert entry.count('loginWithNumber?(strongSelf.controllerNode.currentNumber') == 2
+    assert (ui/'AuthorizationSequenceController.swift').read_text().count('/login') >= 2
+
+
+def test_winter_intro(patched):
+    import gzip
+    sub = patched/'submodules'
+    source = (sub/'AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift').read_text()
+    intro = (sub/'RMIntro/Sources/platform/ios/RMIntroViewController.m').read_text()
+    scene = (sub/'RMIntro/Sources/core/animations.c').read_text()
+    asset = patched/'Telegram/Telegram-iOS/Resources/XeroIntro.tgs'
+    assert asset.read_bytes() == (ROOT/'ios/assets/intro/XeroIntro.tgs').read_bytes()
+    anim = json.loads(gzip.decompress(asset.read_bytes()))
+    assert (anim['w'],anim['h'],anim['fr'],anim['op']-anim['ip']) == (512,512,60,180)
+    for check in ('CGSize(width: 120.0, height: 120.0)', '.still(.start) : .loop',
+                  'AnimatedStickerNodeLocalFileSource(name: "XeroIntro")',
+                  'if !self.theme.overallDarkAppearance', 'mascot?.visibility = visible'):
+        assert check in source
+    assert 'draw_textured_shape(&telegram_' not in scene
+    assert 'self.xgPlayMascot(NO)' in intro
+    assert 'scrollView.contentOffset.x / scrollView.bounds.size.width' in intro
+    assert '[_glkView addSubview:self.xgMascot]' in intro
+    assert '[self.xgMascot removeFromSuperview]' in intro
+
+
+def test_new_app_icons(patched):
+    app = patched/'Telegram/Telegram-iOS'
+    build = (patched/'Telegram/BUILD').read_text().split('alternate_icon_folders = [')[1].split(']')[0]
+    delegate = (patched/'submodules/TelegramUI/Sources/AppDelegate.swift').read_text()
+    picker = (patched/'submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift').read_text()
+    idx = delegate.index('PresentationAppIcon(name: "BlueIcon"')
+    for name in ('Pearl', 'Frost', 'Origami'):
+        idx = delegate.index(f'PresentationAppIcon(name: "{name}", imageName: "{name}")', idx)
+        assert f'"{name}"' in build and f'case "{name}":' in picker
+        files = list((app/(name+'.alticon')).glob(name+'*.png'))
+        assert len(files)==12
+        for f in files:
+            assert f.read_bytes()[16:24]==(app/'New2.alticon'/f.name.replace(name,'New2')).read_bytes()[16:24]

@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>XeroGram — Glacier</title>
+<defs>
+<path id="glint" d="M0 -1C.09 -.21 .19 -.12 .85 0C.19 .12 .09 .21 0 1C-.09 .21 -.19 .12 -.85 0C-.19 -.12 -.09 -.21 0 -1Z"/>
+<path id="silhouette" d="M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z"/>
+<clipPath id="tile">
+<rect x="0" y="0" width="1024" height="1024" rx="226" fill="#fff"/>
+</clipPath>
+<linearGradient id="bg" x1="0" y1="0" x2=".45" y2="1">
+<stop offset="0" stop-color="#66f2e7"/>
+<stop offset="0.3333333333333333" stop-color="#21b9df"/>
+<stop offset="0.6666666666666666" stop-color="#0879df"/>
+<stop offset="1" stop-color="#3444ba"/>
+</linearGradient>
+<linearGradient id="frost" x1=".26" y1="0" x2=".82" y2="1">
+<stop offset="0" stop-color="#eafffc"/>
+<stop offset="0.27" stop-color="#6bffef"/>
+<stop offset="0.56" stop-color="#1ccbdd"/>
+<stop offset="0.87" stop-color="#0676d4"/>
+<stop offset="1" stop-color="#b0e8ff"/>
+</linearGradient>
+<linearGradient id="gem" x1="0" y1="0" x2=".65" y2="1">
+<stop offset="0" stop-color="#fcffff"/>
+<stop offset="0.23" stop-color="#d9fff6"/>
+<stop offset="0.59" stop-color="#99e9ff"/>
+<stop offset="0.9" stop-color="#5fbaff"/>
+<stop offset="1" stop-color="#89e9fb"/>
+</linearGradient>
+<linearGradient id="shadow" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#093d95"/>
+<stop offset="0.5" stop-color="#0264bd"/>
+<stop offset="1" stop-color="#00b8dd"/>
+</linearGradient>
+<linearGradient id="edge" x1=".12" y1="0" x2=".8" y2="1">
+<stop offset="0" stop-color="#ffffff"/>
+<stop offset="0.3333333333333333" stop-color="#9afffc"/>
+<stop offset="0.6666666666666666" stop-color="#6fe9ff"/>
+<stop offset="1" stop-color="#0886d7"/>
+</linearGradient>
+<radialGradient id="mist" cx="0.5" cy="0.5" r="0.5">
+<stop offset="0" stop-color="#d6ffff" stop-opacity="0.7"/>
+<stop offset="1" stop-color="#73f4ff" stop-opacity="0"/>
+</radialGradient>
+<linearGradient id="ribbon" x1="0" y1="0" x2=".75" y2="1">
+<stop offset="0" stop-color="#dfffff" stop-opacity="0.7"/>
+<stop offset="1" stop-color="#ccedff" stop-opacity="0"/>
+</linearGradient>
+<clipPath id="frosted">
+<use href="#silhouette" fill="#fff" />
+</clipPath>
+</defs>
+<g stroke-linecap="round" stroke-linejoin="round" clip-path="url(#tile)">
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<ellipse cx="256" cy="210" rx="522" ry="559" fill="url(#mist)" opacity="1"/>
+<path d="M-108 737L1118 264V421L-70 891Z" fill="#c7fff5" opacity=".19"/>
+<path d="M-40 881L1093 410V443L-20 932Z" fill="#c4f6ff" opacity=".31"/>
+<path d="M-134 340L840 -30H1012L-32 413Z" fill="url(#ribbon)" />
+<g transform="translate(512 498) rotate(6) scale(7.56) translate(-50 -50)">
+<use href="#silhouette" fill="#1175ce" stroke="#1079c9" stroke-width="4" transform="translate(0 4.1)"/>
+<use href="#silhouette" fill="url(#shadow)" stroke="url(#frost)" stroke-width="3.6" transform="translate(0 2.7)"/>
+<use href="#silhouette" fill="url(#shadow)" stroke="#22bde4" stroke-width="2.5"/>
+<g id="Xero" fill="url(#gem)" stroke="url(#edge)" stroke-width="1.5">
+<path fill-rule="evenodd" d="
+    M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z
+    M34 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M56.5 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M46 69Q46 66 50 66T54 69Q50 76 46 69Z"/>
+</g>
+<g clip-path="url(#frosted)">
+<path d="M6 48Q24 29 44 31L48 33L-10 73Z" fill="#ffffff" opacity=".38"/>
+<path d="M5 38L89 4L97 12L4 53Z" fill="#fff" opacity=".42"/>
+<path d="M3 52L103 10L112 16L2 57Z" fill="#fff" opacity=".24"/>
+<path d="M5 57L104 16L109 24L93 34L85 33L2 70Z" fill="#fff" opacity=".25"/>
+<path d="M17 76Q50 94 82 73L88 70L82 83L54 99H39L18 89Z" fill="#5dddf7" opacity=".65"/>
+</g>
+<path d="M13.5 39Q13 11 19 11.6Q24 11.6 31 19M66 21Q81 5 84 15" fill="none" stroke="#ffffff" stroke-width="1.55" />
+<path d="M52 88Q67 87 76 77" fill="none" stroke="#bcfaff" stroke-width="1.4" />
+<path d="M34 52V61M56.5 52V61" fill="none" stroke="#0657a0" stroke-width="1.25" />
+<path d="M42.5 57V65M65.2 57V65" fill="none" stroke="#bcffff" stroke-width="1.5" />
+</g>
+<use href="#glint" fill="#ffffff" transform="translate(252 207) rotate(0) scale(69)"/>
+<use href="#glint" fill="#ffffff" transform="translate(847 725) rotate(0) scale(36)"/>
+<use href="#glint" fill="#cbfff8" transform="translate(119 679) rotate(0) scale(27)"/>
+<use href="#glint" fill="#cbfff9" transform="translate(811 140) rotate(0) scale(24)"/>
+<use href="#glint" fill="#cbfff9" transform="translate(868 220) rotate(0) scale(15)"/>
+<use href="#glint" fill="#d7ffff" transform="translate(235 816) rotate(0) scale(15)"/>
+</g>
+</svg>

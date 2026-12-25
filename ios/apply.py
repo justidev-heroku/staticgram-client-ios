@@ -163,23 +163,13 @@ print(f"[patch] {APP_NAME}.icon created (Telegram.icon removed)")
 shutil.copyfile(os.path.join(PATCHES, "assets/ShortcutLogo.pdf"),
                 path("Telegram/Telegram-iOS/Icons.xcassets/Shortcuts/AppIcon.imageset/tlogo_24.pdf"))
 
-# Start screen (RMIntro, OpenGL, page 0): blue "sphere" + white Telegram plane flying in ->
-# XeroGram tile (red gradient rounded square) + white glyph flying in. Textures are loaded via
-# UIImage(named:) from Telegram-iOS/Resources/intro (only CGImage pixels are used, so 3x-res @2x files are fine).
-for fn in ("telegram_sphere@2x.png", "telegram_plane1@2x.png"):
-    dst = path(f"Telegram/Telegram-iOS/Resources/intro/{fn}")
-    assert os.path.isfile(dst), dst
-    shutil.copyfile(os.path.join(PATCHES, "assets/intro", fn), dst)
-INTRO = "submodules/RMIntro/Sources/core/animations.c"
-# glyph rect 92x76pt (aspect of our logo, 0.62 of the 148pt tile like XeroGram.icon); no optical offset (plane-specific)
-replace(INTRO,
-        "    telegram_plane = create_textured_rectangle(CSizeMake(82, 74), telegram_plane_texture);\n"
-        "    telegram_plane.params.anchor=xyzMake(6, -5, 0);\n",
-        "    telegram_plane = create_textured_rectangle(CSizeMake(92, 92), telegram_plane_texture);\n"
-        "    telegram_plane.params.anchor=xyzMake(0, 0, 0);\n")
+import welcome
+welcome.login(replace)
+welcome.icons(ROOT, replace)
+welcome.intro(ROOT, os.path.join(PATCHES, "assets"), replace)
 replace("Telegram/Telegram-iOS/en.lproj/Localizable.strings",
         '"Tour.Title1" = "Telegram";\n', f'"Tour.Title1" = "{APP_NAME}";\n')
-print("[patch] intro: XeroGram tile + glyph, title")
+print("[patch] intro: XeroGram winter mascot, title")
 
 def usage_fix(m):
     return m.group(1) + m.group(2).replace("Telegram", APP_NAME) + m.group(3)

@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>XeroGram — Opal</title>
+<defs>
+<path id="glint" d="M0 -1C.09 -.21 .19 -.12 .85 0C.19 .12 .09 .21 0 1C-.09 .21 -.19 .12 -.85 0C-.19 -.12 -.09 -.21 0 -1Z"/>
+<path id="silhouette" d="M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z"/>
+<clipPath id="tile">
+<rect x="0" y="0" width="1024" height="1024" rx="226" fill="#fff"/>
+</clipPath>
+<linearGradient id="bg" x1="0" y1="0" x2=".62" y2="1">
+<stop offset="0" stop-color="#dfe8ff"/>
+<stop offset="0.3333333333333333" stop-color="#f9f3ff"/>
+<stop offset="0.6666666666666666" stop-color="#e2dcff"/>
+<stop offset="1" stop-color="#b8bcf7"/>
+</linearGradient>
+<radialGradient id="halo" cx="0.5" cy="0.5" r="0.5">
+<stop offset="0" stop-color="#ffffff" stop-opacity="0.93"/>
+<stop offset="1" stop-color="#e1fbff" stop-opacity="0"/>
+</radialGradient>
+<linearGradient id="pearl" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#24ccc9"/>
+<stop offset="0.17" stop-color="#9ee9ff"/>
+<stop offset="0.31" stop-color="#fbf9ff"/>
+<stop offset="0.45" stop-color="#d3bbff"/>
+<stop offset="0.59" stop-color="#ffafea"/>
+<stop offset="0.74" stop-color="#fdf7cb"/>
+<stop offset="0.86" stop-color="#b5edff"/>
+<stop offset="1" stop-color="#6296f3"/>
+</linearGradient>
+<linearGradient id="light" x1="0" y1=".1" x2=".75" y2=".87">
+<stop offset="0" stop-color="#fffbfe"/>
+<stop offset="0.3333333333333333" stop-color="#c5f3ff"/>
+<stop offset="0.6666666666666666" stop-color="#f2d4ff"/>
+<stop offset="1" stop-color="#8c87dc"/>
+</linearGradient>
+<linearGradient id="dark" x1=".2" y1="0" x2=".55" y2="1">
+<stop offset="0" stop-color="#6346bf"/>
+<stop offset="0.5" stop-color="#211b58"/>
+<stop offset="1" stop-color="#5c429d"/>
+</linearGradient>
+<linearGradient id="edge" x1="0" y1="0" x2=".3" y2="1">
+<stop offset="0" stop-color="#ffffff"/>
+<stop offset="0.3333333333333333" stop-color="#fdfcff"/>
+<stop offset="0.6666666666666666" stop-color="#75b9ff"/>
+<stop offset="1" stop-color="#af63e9"/>
+</linearGradient>
+<linearGradient id="shade" x1="0" y1="0" x2=".65" y2="1">
+<stop offset="0" stop-color="#ffccfe" stop-opacity="0"/>
+<stop offset="1" stop-color="#8161dc" stop-opacity="0.36"/>
+</linearGradient>
+<radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+<stop offset="0" stop-color="#ffffff" stop-opacity="0.92"/>
+<stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+</radialGradient>
+</defs>
+<g stroke-linecap="round" stroke-linejoin="round" clip-path="url(#tile)">
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<ellipse cx="204" cy="232" rx="592" ry="553" fill="url(#halo)" opacity="1"/>
+<ellipse cx="740" cy="767" rx="464" ry="432" fill="url(#halo)" opacity="1"/>
+<ellipse cx="535" cy="853" rx="380" ry="84" fill="url(#glow)" opacity="0.74"/>
+<g transform="translate(512 489) rotate(9) scale(7.63) translate(-50 -50)">
+<use href="#silhouette" fill="#a39bdf" opacity=".6" transform="translate(1.7 5.3)"/>
+<use href="#silhouette" fill="url(#dark)" stroke="url(#light)" stroke-width="5" transform="translate(.6 2.8)"/>
+<use href="#silhouette" fill="url(#dark)" stroke="url(#edge)" stroke-width="3.3"/>
+<g id="Xero" fill="url(#pearl)" >
+<path fill-rule="evenodd" d="
+    M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z
+    M34 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M56.5 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M46 69Q46 66 50 66T54 69Q50 76 46 69Z"/>
+</g>
+<path d="M13 41C12 23 14 12 18 11Q27 11 33 20M63 24Q73 12 80 11Q85 12 86 23" fill="none" stroke="#ffffff" stroke-width="1.25" />
+<path d="M20 74Q40 96 65 87" fill="none" stroke="#fff9ec" stroke-width="1.2" />
+<path d="M53 69Q50 73 47 69" fill="none" stroke="#fff" stroke-width="0.56" />
+</g>
+<use href="#glint" fill="#fff" transform="translate(167 339) rotate(0) scale(52)"/>
+<use href="#glint" fill="#fff" transform="translate(240 290) rotate(0) scale(20)"/>
+<use href="#glint" fill="#ffffff" transform="translate(846 164) rotate(0) scale(50)"/>
+<use href="#glint" fill="#fff" transform="translate(863 752) rotate(0) scale(42)"/>
+<use href="#glint" fill="#fff" transform="translate(310 844) rotate(0) scale(37)"/>
+<use href="#glint" fill="#fff" transform="translate(710 895) rotate(0) scale(29)"/>
+<use href="#glint" fill="#fff" transform="translate(112 702) rotate(0) scale(22)"/>
+</g>
+</svg>

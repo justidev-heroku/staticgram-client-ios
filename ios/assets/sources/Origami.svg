@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>XeroGram — Fold</title>
+<defs>
+<path id="glint" d="M0 -1C.09 -.21 .19 -.12 .85 0C.19 .12 .09 .21 0 1C-.09 .21 -.19 .12 -.85 0C-.19 -.12 -.09 -.21 0 -1Z"/>
+<path id="silhouette" d="M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z"/>
+<clipPath id="tile">
+<rect x="0" y="0" width="1024" height="1024" rx="226" fill="#fff"/>
+</clipPath>
+<linearGradient id="paper" x1="0" y1="0" x2=".6" y2="1">
+<stop offset="0" stop-color="#fffaf1"/>
+<stop offset="0.5" stop-color="#f3eadd"/>
+<stop offset="1" stop-color="#e5d9c8"/>
+</linearGradient>
+<linearGradient id="left" x1=".05" y1="0" x2=".93" y2="1">
+<stop offset="0" stop-color="#67dac1"/>
+<stop offset="0.5" stop-color="#019e98"/>
+<stop offset="1" stop-color="#087a86"/>
+</linearGradient>
+<linearGradient id="right" x1=".15" y1="0" x2=".68" y2="1">
+<stop offset="0" stop-color="#9dedc3"/>
+<stop offset="0.5" stop-color="#40c8a9"/>
+<stop offset="1" stop-color="#2ea492"/>
+</linearGradient>
+<linearGradient id="central" x1="0" y1="0" x2=".49" y2="1">
+<stop offset="0" stop-color="#31b5a4"/>
+<stop offset="0.5" stop-color="#2ba69b"/>
+<stop offset="1" stop-color="#168c8e"/>
+</linearGradient>
+<linearGradient id="gold" x1="0" y1="0" x2=".55" y2="1">
+<stop offset="0" stop-color="#ffd462"/>
+<stop offset="0.5" stop-color="#ff923f"/>
+<stop offset="1" stop-color="#f67057"/>
+</linearGradient>
+<linearGradient id="mint" x1="0" y1="0" x2=".72" y2="1">
+<stop offset="0" stop-color="#edffdb"/>
+<stop offset="0.5" stop-color="#aaffce"/>
+<stop offset="1" stop-color="#5eddd6"/>
+</linearGradient>
+<linearGradient id="gray" x1="0" y1="0" x2=".44" y2="1">
+<stop offset="0" stop-color="#243434" stop-opacity="0.28"/>
+<stop offset="1" stop-color="#cfbba2" stop-opacity="0"/>
+</linearGradient>
+<clipPath id="face">
+<use href="#silhouette" fill="#fff" />
+</clipPath>
+<clipPath id="detail">
+<path clip-rule="evenodd" fill-rule="evenodd" d="
+    M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z
+    M34 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M56.5 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M46 69Q46 66 50 66T54 69Q50 76 46 69Z"/>
+</clipPath>
+<radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+<stop offset="0" stop-color="#fffffc" stop-opacity="0.85"/>
+<stop offset="1" stop-color="#ffffeb" stop-opacity="0"/>
+</radialGradient>
+</defs>
+<g stroke-linecap="round" stroke-linejoin="round" clip-path="url(#tile)">
+<rect width="1024" height="1024" fill="url(#paper)"/>
+<ellipse cx="291" cy="206" rx="670" ry="670" fill="url(#glow)" opacity="1"/>
+<g transform="translate(512 492) rotate(-6) scale(7.44) translate(-50 -50)">
+<use href="#silhouette" fill="#b8aca3" transform="translate(2.4 5)" opacity=".34"/>
+<use href="#silhouette" fill="#847c80" transform="translate(1 2)" opacity=".26"/>
+<use href="#silhouette" fill="#103141" />
+<g id="Xero" fill="url(#left)" >
+<path fill-rule="evenodd" d="
+    M12 48C9 35 10 12 18 10C25 8 36 20 41 26Q50 24 59 26C65 19 75 8 82 10C90 12 91 35 88 48L95 57Q97 62 90 64C94 70 88 74 83 74Q71 91 50 91Q29 91 17 74C12 74 6 70 10 64Q3 62 5 57Z
+    M34 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M56.5 50.75a4.75 4.75 0 0 1 9.5 0v12.5a4.75 4.75 0 0 1-9.5 0Z
+    M46 69Q46 66 50 66T54 69Q50 76 46 69Z"/>
+</g>
+<g clip-path="url(#detail)">
+<path d="M-2 2H50V37L11 48Z" fill="url(#mint)" />
+<path d="M-2 2L38 27L12 48Z" fill="url(#left)" />
+<path d="M110 3L50 35L89 49Z" fill="url(#gold)" />
+<path d="M48 22L83 9L62 29L50 37Z" fill="#b6f4a9" />
+<path d="M47 36L87 52L112 10L63 19Z" fill="url(#right)" />
+<path d="M60 26L84 10L50 36Z" fill="url(#mint)" />
+<path d="M83 10L89 11L87 29Z" fill="url(#gold)" />
+<path d="M50 36L93 45L107 82Z" fill="url(#left)" />
+<path d="M-4 60L12 48L50 36L50 71Z" fill="url(#right)" />
+<path d="M-4 60L50 71L14 76Z" fill="#15666b" />
+<path d="M50 36L92 48L106 65L50 71Z" fill="url(#central)" />
+<path d="M50 71L108 65L84 76Z" fill="#04646e" />
+<path d="M16 73L50 71L50 100Z" fill="url(#left)" />
+<path d="M50 71L84 74L50 100Z" fill="url(#right)" />
+<path d="M-10 2L23 22L42 27L28 34Z" fill="url(#mint)" />
+<path d="M50 36L40 26L60 26Z" fill="#52c8a9" />
+<path d="M50 36V69M51 74V91" fill="none" stroke="#d4ffe5" stroke-width="0.25" opacity=".58"/>
+<path d="M11 45L41 26L12 48Z" fill="#f0fff2" opacity=".43"/>
+</g>
+<path d="M12 46L20 13L40 26" fill="none" stroke="#f4ffef" stroke-width="0.4" opacity=".48"/>
+</g>
+<path d="M154 794L236 849L106 889Z" fill="url(#gold)" />
+<path d="M154 794L236 849L167 846Z" fill="#ffd47d" />
+<path d="M809 171L916 129L885 228Z" fill="url(#gold)" />
+<path d="M809 171L916 129L885 169Z" fill="#ffba62" />
+</g>
+</svg>
