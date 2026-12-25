@@ -58,6 +58,7 @@ sub(header,r'        if let currentWalletBalance \{\n            let balance = s
                 if b.configuration?.baseForegroundColor != balanceTextColor {
                     b.configuration?.baseForegroundColor = balanceTextColor
                 }
+                b.tintColor = balanceTextColor
                 b.backgroundColor = contentButtonBackgroundColor
             }
             let balanceSize = CGSize(width: min(max(1, width - stripLeft - stripRight - 32), balance.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width), height: 22)
@@ -98,7 +99,7 @@ private func xgBalanceGlyph(_ stars: Bool) -> UIImage? {
     let size = CGSize(width: 17, height: 17)
     return UIGraphicsImageRenderer(size: size).image { _ in
         image.draw(in: CGRect(origin: .zero, size: size))
-    }.withRenderingMode(.alwaysOriginal)
+    }.withRenderingMode(stars ? .alwaysOriginal : .alwaysTemplate)
 }
 ''')
 replace(vs,'    override public func viewWillAppear(_ animated: Bool) {\n        super.viewWillAppear(animated)', r'''    private let xgRequest = MetaDisposable()
@@ -163,6 +164,7 @@ sub(vh,r'        if let balance = pills.balance, let frame = layout.balancePillF
                 self.balanceView = view
             }
             for case let button as UIButton in view.arrangedSubviews {
+                button.tintColor = colors.pillText
                 button.backgroundColor = colors.pillFill
                 button.setTitleColor(colors.pillText, for: .normal)
             }

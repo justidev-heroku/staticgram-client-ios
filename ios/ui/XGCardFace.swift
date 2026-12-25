@@ -11,7 +11,11 @@ extension SGWalletCardKind {
     var unit: String { self == .gram ? "GRAM" : "Stars" }
     var tint: UIColor { self == .gram ? .systemBlue : UIColor(rgb: 0xf6a90d) }
     var glyph: UIImage? {
-        UIImage(bundleImageName: self == .stars ? "Premium/Stars/StarLarge" : "Wallet/XGCrystal")?.withRenderingMode(.alwaysOriginal)
+        UIImage(bundleImageName: self == .stars ? "Premium/Stars/StarLarge" : "Wallet/XGCrystal")?.withRenderingMode(self == .stars ? .alwaysOriginal : .alwaysTemplate)
+    }
+    // Text attachments and graphics contexts do not inherit UIImageView.tintColor.
+    var inlineGlyph: UIImage? {
+        self == .gram ? glyph?.withTintColor(tint, renderingMode: .alwaysOriginal) : glyph
     }
     func format(_ value: Int64) -> String {
         let parts = (self == .gram ? sgFormatGram(value) : String(value)).split(separator: ".")

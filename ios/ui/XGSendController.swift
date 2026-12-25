@@ -89,7 +89,7 @@ final class XGSendController: ViewController, AttachmentContainable {
             let text = currency.unit as NSString
             let size = CGSize(width: ceil(text.size(withAttributes: attrs).width) + 26, height: 24)
             let image = UIGraphicsImageRenderer(size: size).image { _ in
-                currency.glyph?.draw(in: CGRect(x: 0, y: 1, width: 22, height: 22))
+                currency.inlineGlyph?.draw(in: CGRect(x: 0, y: 1, width: 22, height: 22))
                 text.draw(at: CGPoint(x: 26, y: 3), withAttributes: attrs)
             }
             tabs.setImage(image.withRenderingMode(.alwaysOriginal), forSegmentAt: index)

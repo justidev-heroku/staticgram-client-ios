@@ -485,7 +485,7 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
         let amount = UILabel()
         let price = NSMutableAttributedString(string: (value > 0 ? "+" : "") + kind.format(value) + " ")
         let symbol = NSTextAttachment()
-        symbol.image = kind.glyph
+        symbol.image = kind.inlineGlyph
         symbol.bounds = CGRect(x: 0,y: -3,width: 18,height: 18)
         price.append(NSAttributedString(attachment: symbol))
         amount.attributedText = price
