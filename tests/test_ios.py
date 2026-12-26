@@ -252,6 +252,17 @@ def test_overlay_modules(patched):
             assert (patched/'submodules'/module/'Sources'/source.name).read_bytes() == source.read_bytes()
 
 
+def test_profile_header_requires_presentation_data_without_unused_binding(patched):
+    source = patched/'submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources'
+    layout = (source/'PageCore/ProfilePageCore+Layout.swift').read_text()
+    header = layout.split('func layOutHeader(', 1)[1].split('\n    }', 1)[0]
+    assert '''guard let context = self.context, self.presentationData != nil else {
+            return nil
+        }''' in header
+    assert 'let presentationData =' not in header
+    assert 'presentationData.dateTimeFormat' not in header
+
+
 def test_pinned_profile_and_icons(patched):
     assert 'd10d99b3fb847555e6b4c05e274a28e31204ca73' in WORKFLOW
     source = patched/'submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources'
