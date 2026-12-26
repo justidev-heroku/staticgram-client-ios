@@ -15,7 +15,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from ios.ci import configure, trim_cache
+from ios.ci import configure, trim_cache, verify_ui_resources
 
 WORKFLOW = (ROOT / ".github/workflows/xerogram.yml").read_text()
 
@@ -78,6 +78,17 @@ def test_ui_dependencies_in_patched_tree(patched):
     assert 'deps = [":AutoLayout"]' in ui
     assert 'data = [":XeroGramUIResources"]' in ui
     assert ui.count('//:LICENSE"') == 3 and "PrivacyInfo.xcprivacy" in ui
+    component = ui.split('name = "ComponentsKit",', 1)[1].split('module_name =', 1)[0]
+    assert '"ComponentsKitResources.swift"' in component
+    assert '"@xg_componentskit//:sources"' in component
+    resources = ui.split('apple_resource_bundle(', 1)[1]
+    assert 'name = "XeroGramUIResources"' in resources
+    assert '"@xg_componentskit//:assets"' in resources
+    accessor = (package / "ComponentsKitResources.swift").read_text()
+    assert accessor == (ROOT / "ios/dependencies/ComponentsKitResources.swift").read_text()
+    assert 'extension Bundle {' in accessor and 'static let module: Bundle' in accessor
+    assert 'Bundle(for: ComponentsKitBundleToken.self)' in accessor
+    assert 'url(forResource: "XeroGramUIResources", withExtension: "bundle")' in accessor
     for target in (app, ui, (patched / "Telegram/BUILD").read_text()):
         assert "snapshottesting" not in target.lower()
         assert "xerogram-ui/tests" not in target
@@ -85,10 +96,20 @@ def test_ui_dependencies_in_patched_tree(patched):
     assert tests.count("testonly = True") == 2
     assert '"@xg_snapshottesting//:sources"' in tests
     assert 'minimum_os_version = "15.0"' in tests
+    assert '"AvatarResourceTests.swift"' in tests
+    avatars = (package / "tests/AvatarResourceTests.swift").read_text()
+    assert 'AvatarVM().placeholder' in avatars and 'AvatarItemVM().placeholder' in avatars
+    assert 'XCTUnwrap(source.uiImage' in avatars and 'XCTSkip' not in avatars
     example = (package / "tests/TransferPanelTests.swift").read_text()
     for text in ("UKButton(model:", "FloatingPanelController()", "style: .light", "style: .dark",
                  "strategy.snapshot(host)", "strategy.diffing.diffV2", "throw XCTSkip", "XCTFail(message)"):
         assert text in example
+
+
+def test_componentskit_catalog_declaration():
+    build = ui_archives()["xg_componentskit"]["build_file_content"]
+    assert 'name = "assets"' in build
+    assert 'glob(["Sources/ComponentsKit/Resources/Assets.xcassets/**"], allow_empty = False)' in build
 
 
 def test_ui_archives_with_bazel(tmp_path):
@@ -130,10 +151,82 @@ def test_ui_archives_with_bazel(tmp_path):
     bad = query("@xg_autolayout//:sources")
     assert bad.returncode != 0 and "checksum" in bad.stderr.lower(), bad.stderr
     module.write_text(content)
-    good = query(" + ".join(f"@{name}//:sources" for name in UI_LIBRARIES))
+    sources = " + ".join(f"@{name}//:sources" for name in UI_LIBRARIES)
+    good = query(sources + " + @xg_componentskit//:assets")
     assert good.returncode == 0, good.stderr
+    labels = set(good.stdout.splitlines())
     for name, (_, sources, count) in UI_LIBRARIES.items():
-        assert good.stdout.count(f"@{name}//:{sources}/") == count
+        assert sum(label.startswith(f"@{name}//:{sources}/") and label.endswith(".swift")
+                   for label in labels) == count
+    catalog = "@xg_componentskit//:Sources/ComponentsKit/Resources/Assets.xcassets"
+    assert f"{catalog}/Contents.json" in labels
+    assert f"{catalog}/avatar_placeholder.imageset/Contents.json" in labels
+    assert f"{catalog}/avatar_placeholder.imageset/avatar_placeholder.svg" in labels
+
+
+def test_packaging_checks_avatar_before_zip():
+    steps = yaml.safe_load(WORKFLOW)["jobs"]["ios"]["steps"]
+    package = next(step for step in steps if step.get("name") == "Package unsigned IPA")
+    script = package["run"]
+    check = 'python3 ../overlay/ios/ci/verify_ui_resources.py "$app"'
+    assert script.index("set -e") < script.index('mv Payload/Telegram.app "$app"')
+    assert script.index('mv Payload/Telegram.app "$app"') < script.index(check) < script.index("zip -qry")
+    assert not package.get("continue-on-error")
+    assert steps.index(package) < next(i for i, step in enumerate(steps)
+                                       if step.get("uses", "").startswith("actions/upload-artifact@"))
+
+
+@pytest.mark.parametrize("parent", ["", "Frameworks/TelegramUIFramework.framework"])
+def test_packaged_avatar_lookup(tmp_path, monkeypatch, parent):
+    app = tmp_path / "Пример <test> & $HOME.app"
+    catalog = app / parent / "XeroGramUIResources.bundle/Assets.car"
+    catalog.parent.mkdir(parents=True)
+    catalog.write_bytes(b"fixture")
+    calls = []
+
+    def inspect(args, *, timeout):
+        calls.append(args)
+        assert 0 < timeout <= 60
+        return b'[{"AssetStorageVersion": "1"}, {"AssetType": "Vector", "Name": "avatar_placeholder"}]'
+
+    monkeypatch.setattr(subprocess, "check_output", inspect)
+    verify_ui_resources.verify(app)
+    assert calls == [["xcrun", "--sdk", "iphoneos", "assetutil", "--info", str(catalog)]]
+
+
+@pytest.mark.parametrize("missing", ["bundle", "catalog", "empty", "wrong-directory"])
+def test_packaged_avatar_missing_files(tmp_path, monkeypatch, missing):
+    bundle = tmp_path / "XeroGramUIResources.bundle"
+    if missing == "wrong-directory":
+        bundle = tmp_path / "PlugIns/other.appex" / bundle.name
+    if missing != "bundle":
+        bundle.mkdir(parents=True)
+    if missing in ("empty", "wrong-directory"):
+        (bundle / "Assets.car").write_bytes(b"" if missing == "empty" else b"fixture")
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **k: pytest.fail("unexpected assetutil"))
+    with pytest.raises(ValueError, match="Missing"):
+        verify_ui_resources.verify(tmp_path)
+
+
+@pytest.mark.parametrize("output", [
+    b"", b"[]", b"not-json", b'{"Name":"avatar_placeholder"}',
+    b'[null, {"Name":"avatar_placeholder_old"}, {"RenditionName":"avatar_placeholder"}]',
+    b'[{"Name":"<img src=avatar_placeholder>"}]', b'[{"Name":"' + b"x" * 80000 + b'"}]',
+    subprocess.CalledProcessError(-9, "assetutil"), subprocess.TimeoutExpired("assetutil", 60),
+], ids=["empty", "no-images", "malformed", "wrong-shape", "wrong-name", "markup", "large", "crash", "timeout"])
+def test_packaged_avatar_rejects_bad_catalog(tmp_path, monkeypatch, output):
+    catalog = tmp_path / "XeroGramUIResources.bundle/Assets.car"
+    catalog.parent.mkdir()
+    catalog.write_bytes(b"fixture")
+
+    def inspect(*args, **kwargs):
+        if isinstance(output, Exception):
+            raise output
+        return output
+
+    monkeypatch.setattr(subprocess, "check_output", inspect)
+    with pytest.raises(type(output) if isinstance(output, Exception) else ValueError):
+        verify_ui_resources.verify(tmp_path)
 
 
 def test_cache_safety(tmp_path):

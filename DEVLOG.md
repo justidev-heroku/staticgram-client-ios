@@ -218,3 +218,7 @@ GitHub Actions зарегистрировал запуск 52018505044, зада
 ## 26.12.2026 · Проверка загрузки аватаров
 В ios/ci/Snapshots/AvatarResourceTests.swift добавлены независимые тесты изображения у AvatarVM и AvatarItemVM. Им не нужны эталонные снимки. В ios/ci/Snapshots/BUILD.bazel файл добавлен только в тестовую цель.
 В xerogram.yml перед сборкой ZIP подключён ios/ci/verify_ui_resources.py. Он проверяет наличие avatar_placeholder через assetutil в готовом Assets.car на Mac. Настройки кэша не менялись.
+
+## 26.12.2026 · Проверка ресурсов аватаров
+В tests/test_ios.py проверены подключение Bundle.module, входные файлы каталога, обе позиции bundle и отказ при ошибках проверки IPA.
+На Linux прошли все 92 теста за 228,97 с. Bazel 9.2.0 нашёл SVG и оба Contents.json в архиве. Ответы assetutil моделировались, XCTest требует macOS.
