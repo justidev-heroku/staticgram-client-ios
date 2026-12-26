@@ -164,6 +164,8 @@ replace(core, 'final class ProfilePageCore {', 'final class ProfilePageCore: NSO
 replace(core, '    init() {', '    override init() {')
 for source in [vc, core]:
     replace(source, 'var balancePillView: ProfileHeaderPillView?', 'var balancePillView: UIStackView?')
+replace(layout, 'guard let context = self.context, let presentationData = self.presentationData else {',
+        'guard let context = self.context, self.presentationData != nil else {')
 replace(layout, '        let dateTimeFormat = presentationData.dateTimeFormat\n', '')
 sub(layout, r'        var balanceAmount: String\?.*?\n        \}', '''        let xgCards = (self.controller as? ProfileScreen)?.xgCards ?? (self.controller as? SettingsScreen)?.xgCards ?? []
         if !xgCards.isEmpty {
