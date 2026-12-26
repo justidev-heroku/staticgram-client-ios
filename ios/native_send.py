@@ -96,7 +96,7 @@ after(diamond, '        private let diamondLayer = InteractiveDiamondLayer(backg
 
         public func xgCurrency(stars: Bool, theme: PresentationTheme, visible: Bool, size: CGSize, width: CGFloat) {
             self.diamondLayer.isHidden = stars
-            guard stars else {
+            guard stars && visible else {
                 self.xgStar?.view?.removeFromSuperview()
                 self.xgStar = nil
                 return
@@ -159,3 +159,11 @@ for state in ('state','wallet.stateValue'):
     replace(flight, '              let transaction = '+state+'.transactions.items.first(where: { $0.presentationId == id }),\n              transaction.status != .failed', '              Self.xgReceipt(id) || '+state+'.transactions.items.contains(where: { $0.presentationId == id && $0.status != .failed })')
 replace(flight, "transaction != nil || hasPending else", "transaction != nil || hasPending || Self.xgReceipt(id) else")
 replace(flight, "now - flight.createdAt >= 0.5", "now - flight.createdAt >= (Self.xgReceipt(id) ? 1.5 : 0.5)")
+
+# The native receipt can open a fresh send sheet without passing through the
+# attachment menu. Keep the same server for XeroGram receipts only.
+transactionScreen = "submodules/TelegramUI/Components/Wallet/WalletTransactionScreen/Sources/WalletTransactionScreen.swift"
+replace(transactionScreen, "            sendScreen.navigationPresentation = .modal", '''            if self.transaction?.id.hasPrefix("d:") == true {
+                sendScreen.xgConfigure(stars: false)
+            }
+            sendScreen.navigationPresentation = .modal''')

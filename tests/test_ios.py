@@ -202,6 +202,23 @@ def test_routing_and_boundaries(patched):
     assert 'sgMoneySend' not in (ui/'Sources/OpenUrl.swift').read_text()
 
 
+def test_native_receipt_repeat_and_animation_cleanup(patched):
+    components = patched/'submodules/TelegramUI/Components'
+    transaction = (components/'Wallet/WalletTransactionScreen/Sources/WalletTransactionScreen.swift').read_text()
+    assert 'if self.transaction?.id.hasPrefix("d:") == true {\n                sendScreen.xgConfigure(stars: false)' in transaction
+    diamond = (components/'Premium/PremiumDiamondComponent/Sources/PremiumDiamondComponent.swift').read_text()
+    assert 'guard stars && visible else {' in diamond
+    assert 'self.xgStar?.view?.removeFromSuperview()' in diamond and 'self.xgStar = nil' in diamond
+    form = (components/'Wallet/WalletSendScreen/Sources/WalletSendScreen.swift').read_text()
+    start = form.index('private func xgSubmit')
+    submit = form[start:form.index('private func send()', start)]
+    assert submit.index('!self.isSubmittingTransfer') < submit.index('self.isSubmittingTransfer = true') < submit.index('.start(next:')
+    assert 'result.replayed ? nil : operation' in submit
+    assert 'xgKeys[draft] ?? UUID().uuidString' in submit
+    assert 'self.xgKeys[draft] = key' in submit and 'removeValue' not in submit
+    assert 'self.xgTransferRequest.dispose()' in form and 'self.xgBalanceRequest.dispose()' in form
+
+
 def test_crash_privacy(patched):
     src = patched / 'submodules'
     collector = (src / 'CrashReporting/Sources/CrashReportCollector.swift').read_text()
