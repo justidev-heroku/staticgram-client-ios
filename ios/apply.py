@@ -1,4 +1,4 @@
-"""Apply the XeroGram overlay to a fresh official Telegram-iOS 13.2.1 tree."""
+"""Apply the XeroGram overlay to a fresh official Telegram-iOS 13.3 tree."""
 import json
 import os
 from pathlib import Path
@@ -11,7 +11,7 @@ PATCHES = os.path.dirname(os.path.abspath(__file__))
 from endpoint import endpoint
 host, PORT = endpoint()
 APP_NAME = "XeroGram"
-assert json.loads((Path(ROOT)/"versions.json").read_text())["app"] == "13.2.1"
+assert json.loads((Path(ROOT)/"versions.json").read_text())["app"] == "13.3"
 
 def path(rel):
     return os.path.join(ROOT, rel)
@@ -259,9 +259,7 @@ replace(BUILD, "<string>tg</string>", "<string>xg</string>")
 for folder,destination in [('core','TelegramCore'),('api','TelegramApi'),('ui','TelegramUI')]:
     for file in Path(PATCHES,folder).glob("*.swift"):
         shutil.copyfile(file, path("submodules/"+destination+"/Sources/"+file.name))
-shutil.copyfile(os.path.join(PATCHES, "display/XGTransferFlight.swift"),
-                path("submodules/Display/Source/XGTransferFlight.swift"))
-for feature in ["receipts", "diagnostics", "routing", "profile"]:
+for feature in ["receipts", "diagnostics", "routing", "profile", "native_send"]:
     script = Path(PATCHES, feature + ".py")
     if script.exists():
         exec(compile(script.read_text(), str(script), "exec"))

@@ -19,9 +19,9 @@ WORKFLOW = (ROOT / ".github/workflows/xerogram.yml").read_text()
 
 @pytest.fixture(scope="session")
 def patched(tmp_path_factory):
-    source = Path(os.environ.get("TELEGRAM_SOURCE", ROOT / ".local/v2"))
+    source = Path(os.environ.get("TELEGRAM_SOURCE", ROOT / ".local/v3"))
     if not (source / "versions.json").is_file():
-        pytest.skip("Set TELEGRAM_SOURCE to a clean Telegram-iOS 13.2.1 tree")
+        pytest.skip("Set TELEGRAM_SOURCE to a clean Telegram-iOS 13.3 tree")
     target = tmp_path_factory.mktemp("xg") / "ios"
     shutil.copytree(source, target, symlinks=True, ignore=shutil.ignore_patterns(".git"))
     subprocess.run([sys.executable, ROOT / "ios/apply.py", target], check=True, timeout=180)
@@ -186,7 +186,7 @@ def test_routing_and_boundaries(patched):
     ui = patched/'submodules/TelegramUI'
     assert '<string>xg</string>' in (patched/'Telegram/BUILD').read_text()
     assert 'xgRouteLink(' in (ui/'Sources/OpenUrl.swift').read_text()
-    assert 'XGSendController(' in (ui/'Sources/ChatControllerOpenAttachmentMenu.swift').read_text()
+    assert 'controller.xgConfigure(stars: false)' in (ui/'Sources/ChatControllerOpenAttachmentMenu.swift').read_text()
     settings = (ui/'Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift').read_text()
     assert 'interaction.openSettings(.ton)' not in settings
     assert 'interaction.openSettings(.wallet)' in settings
@@ -194,10 +194,11 @@ def test_routing_and_boundaries(patched):
     host = (ui/'Sources/XGWalletHost.swift').read_text()
     assert 'if !isPreview, let balance = personal[currency]' in host
     assert 'own && purchased' in host
-    send = (ui/'Sources/XGSendController.swift').read_text()
+    assert 'form.xgConfigure(stars: address == nil && kind == .stars)' in host
+    send = (ui/'Components/Wallet/WalletSendScreen/Sources/WalletSendScreen.swift').read_text()
     assert send.count('requestKey: key') == 3
-    assert 'draft == payment' in send and 'keys[draft] ?? UUID()' in send
-    assert 'value <= balance' in send and 'guard !busy' in send
+    assert 'self.xgDraft == draft' in send and 'xgKeys[draft] ?? UUID()' in send
+    assert 'self.amount <= balance' in send and '!self.isSubmittingTransfer' in send
     assert 'sgMoneySend' not in (ui/'Sources/OpenUrl.swift').read_text()
 
 
@@ -217,13 +218,19 @@ def test_overlay_modules(patched):
 
 
 def test_pinned_profile_and_icons(patched):
-    assert '9085506931a20763d4b6115a80b1e3e9b530512a' in WORKFLOW
+    assert 'd10d99b3fb847555e6b4c05e274a28e31204ca73' in WORKFLOW
     source = patched/'submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources'
     screen = (source/'ProfileScreen.swift').read_text()
     assert 'sgGetWalletCards(' in screen and 'xg://card?id=' in screen
     assert 'self.xgRequest.dispose()' in screen
-    assert 'pills.balance = xgCards' in (source/'ProfileScreenComponent.swift').read_text()
-    assert 'xgBalanceGlyph(stars)' in (source/'ProfileHeaderView.swift').read_text()
+    settings = (source/'Settings/SettingsScreen.swift').read_text()
+    assert 'sgGetWalletCards(' in settings and 'self.xgRequest.dispose()' in settings
+    prefs = (patched/'submodules/TelegramUIPreferences/Sources/ExperimentalUISettings.swift').read_text()
+    for key in ('profileV2', 'settingsV2'):
+        assert key + ': true,' in prefs
+        assert 'forKey: "' + key + '") ?? true' in prefs
+    assert 'cards: xgCards, colors: colors' in (source/'PageCore/ProfilePageCore+Layout.swift').read_text()
+    assert 'xgBalanceGlyph(stars)' in (source/'PageCore/ProfilePageCore+Music.swift').read_text()
     assets = ROOT/'ios/assets'
     variants = {p.stem for p in (patched/'Telegram/Telegram-iOS').glob('*.alticon')}
     assert variants == {'BlueIcon'} | {p.stem for p in (assets/'variants').glob('*.png')}
@@ -238,10 +245,13 @@ def test_pinned_profile_and_icons(patched):
 
 def test_receipt_flight_and_reuse(patched):
     modules = patched / 'submodules'
-    flight = (modules / 'Display/Source/XGTransferFlight.swift').read_text()
-    assert 'matches.count == 1' in flight and 'target.key == key' in flight
-    assert 'UIAccessibility.isReduceMotionEnabled' in flight and 'retries > 0' in flight
-    assert 'weak var card' in flight and 'sprite.removeFromSuperview()' in flight
+    flight = (modules / 'TelegramUI/Sources/ChatWalletTransferAnimation.swift').read_text()
+    assert 'message.id.peerId == self.peerId' in flight and '!message.flags.contains(.Incoming)' in flight
+    assert 'receipt.outgoing' in flight and 'receipt.transactionId == self.id' in flight
+    assert 'self.id.hasPrefix("d:") && id == self.id' in flight
+    assert 'UIAccessibility.isReduceMotionEnabled' in flight and 'Self.xgReceipt(id) ? 1.5 : 0.5' in flight
+    assert 'transaction != nil || hasPending || Self.xgReceipt(id)' in flight
+    assert 'self.endedFlights.contains(id)' in flight and 'setAwaitingTransferFlight(false)' in flight
     chat = modules / 'TelegramUI/Components/Chat'
     bubble = (chat/'ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift').read_text()
     assert 'firstMessage.media.isEmpty' in bubble and 'strongSelf.backgroundWallpaperNode.isHidden = false' in bubble
@@ -254,7 +264,7 @@ def test_receipt_flight_and_reuse(patched):
     assert 'xgGiftImage.isHidden = true' in gift
     receipt = (chat/'ChatMessageTransferBubbleContentNode/Sources/ChatMessageTransferBubbleContentNode.swift').read_text()
     assert 'starsReceipt.amount, "", starsReceipt.transactionId' in receipt
-    assert 'XGTransferFlight.Key' in receipt and 'if !isIncoming' in receipt
+    assert 'diamond.xgCurrency(stars: self.xgStarsCard' in receipt and 'animateTransferFlightLanding()' in receipt
 
 
 def test_wallet_paging_and_form(patched):
@@ -268,8 +278,18 @@ def test_wallet_paging_and_form(patched):
     domains = (ui/'XeroGramDomainsController.swift').read_text()
     assert 'sorting.trailingAnchor.constraint(equalTo: v.trailingAnchor)' in domains
     assert 'Wallet/XGDomain' in domains and 'CallKitLogo' not in domains
-    form = (ui/'XGSendController.swift').read_text()
-    assert 'self.embedded, !result.replayed' in form and form.index('XGTransferFlight.send(') < form.index('self.busy = false')
+    wallet = modules/'TelegramUI/Components/Wallet/WalletSendScreen/Sources'
+    form = (wallet/'WalletSendScreen.swift').read_text()
+    assert 'result.replayed ? nil : operation' in form and 'self.xgDrafts[old]' in form
+    assert 'self.amount % sgNanotonPerGram == 0' in form and 'sgMaxStarsTransfer' in form
+    assert 'units < sgMinGramTransfer' in form and 'utf16.count <= sgMaxMoneyComment' in form
+    assert 'self.xgStars != nil ? transferId' in form and 'spinForTransfer()' in form
+    assert 'self.xgStars ? "Stars" : "GRAM"' in (wallet/'WalletSendAmountField.swift').read_text()
+    assert 'self.xgStars && !string.utf8.allSatisfy' in (wallet/'WalletSendAmountField.swift').read_text()
+    assert 'xgCurrency(' in (wallet/'WalletSendAnimatedAmountField.swift').read_text()
+    diamond = modules/'TelegramUI/Components/Premium/PremiumDiamondComponent'
+    assert 'PremiumStarComponent' in (diamond/'BUILD').read_text()
+    assert 'AnyComponent(PremiumStarComponent(' in (diamond/'Sources/PremiumDiamondComponent.swift').read_text()
     assert 'xgShowFreshWarning(' in form
     interpreter = (modules/'TelegramCore/Sources/State/Sync/UpdateInterpreter+Messages.swift').read_text()
     assert 'type != "SESSION_TOO_FRESH" || xgShowFreshWarning(' in interpreter
@@ -439,9 +459,9 @@ def test_gram_emoji_source_and_tint(patched):
     assert raster[16:26] == (288).to_bytes(4, 'big') * 2 + bytes([8, 6])
     assert hashlib.sha256(raster).hexdigest() == 'c00998d3bf13cc9d6c63a04ff0d41ab6321d429c8a1cf30a064153f73ab45305'
     peer = patched/'submodules/TelegramUI/Components/PeerInfo'
-    for name in ['PeerInfoScreen/Sources/PeerInfoHeaderNode.swift', 'ProfileScreen/Sources/ProfileHeaderView.swift']:
+    for name in ['PeerInfoScreen/Sources/PeerInfoHeaderNode.swift', 'ProfileScreen/Sources/PageCore/ProfilePageCore+Music.swift']:
         header = (peer/name).read_text()
         assert 'stars ? .alwaysOriginal : .alwaysTemplate' in header
         assert 'Wallet/XGCrystal' in header
-    assert 'button.tintColor = colors.pillText' in (peer/'ProfileScreen/Sources/ProfileHeaderView.swift').read_text()
+    assert 'button.tintColor = colors.pillText' in (peer/'ProfileScreen/Sources/PageCore/ProfilePageCore+Music.swift').read_text()
     assert 'b.tintColor = balanceTextColor' in (peer/'PeerInfoScreen/Sources/PeerInfoHeaderNode.swift').read_text()

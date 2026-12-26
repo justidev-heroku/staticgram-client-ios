@@ -10,19 +10,10 @@ links = "submodules/TelegramUI/Sources/Chat/ChatControllerOpenLinkContextMenu.sw
 replace(links,'if host == "t.me" || host == "telegram.me" || host == "telegram.dog" {','if host == "xerogram.me" || host == "www.xerogram.me" {')
 menu = "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift"
 replace(menu, 'if WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable, !isScheduledMessages,', 'if !isScheduledMessages,')
-sub(menu, r'                    case \.money:\n.*?(?=                    case \.audio:)', '''                    case .money:
-                        guard let peer = strongSelf.presentationInterfaceState.renderedPeer?.peer.flatMap(EnginePeer.init) else { return true }
-                        let controller = XGSendController(context: strongSelf.context, peer: peer, kind: .gram, embedded: true)
-                        controller.sent = { [weak self, weak attachmentController] in
-                            attachmentController?.dismiss(animated: true)
-                            self?.scrollToEndOfHistory()
-                        }
-                        completion(controller, nil)
-                        strongSelf.controllerNavigationDisposable.set(nil)
-                        return true
-''')
+replace(menu, "                        controller.transferAnimationWillStart = { [weak self] id in", """                        controller.xgConfigure(stars: false)
+                        controller.transferAnimationWillStart = { [weak self] id in""")
 chat = "submodules/TelegramUI/Sources/ChatController.swift"
-replace(chat, "guard WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {\n                                self.present(UndoOverlayController", 'guard transactionId.hasPrefix("d:") || WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {\n                                self.present(UndoOverlayController')
+replace(chat, "guard WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {\n                                self.refreshWalletAvailability", 'guard transactionId.hasPrefix("d:") || WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {\n                                self.refreshWalletAvailability')
 replace("submodules/TextFormat/Sources/GenerateTextEntities.swift", 'if url.scheme != "tg" {', 'if url.scheme != "tg" && url.scheme?.lowercased() != "xg" {')
 panel = "submodules/AttachmentUI/Sources/AttachmentPanel.swift"
 for prefix in ["name = strings", "accessibilityTitle = self.presentationData.strings"]:

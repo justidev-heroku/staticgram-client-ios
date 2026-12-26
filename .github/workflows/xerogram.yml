@@ -10,7 +10,7 @@ concurrency:
   group: xerogram-ios
   cancel-in-progress: false
 env:
-  UPSTREAM: 9085506931a20763d4b6115a80b1e3e9b530512a
+  UPSTREAM: d10d99b3fb847555e6b4c05e274a28e31204ca73
   LANG: en_US.UTF-8
   LC_ALL: en_US.UTF-8
 jobs:
@@ -33,7 +33,7 @@ jobs:
           version=$(xcodebuild -version | tail -1 | awk '{print $NF}')
           echo "CACHE_BASE=xg-v1-$RUNNER_ARCH-$version-$UPSTREAM-" >> "$GITHUB_ENV"
           cd overlay
-          xcrun swiftc -frontend -parse ios/display/*.swift ios/ui/*.swift ios/core/*.swift ios/api/*.swift ios/assets/*.swift
+          xcrun swiftc -frontend -parse ios/ui/*.swift ios/core/*.swift ios/api/*.swift ios/assets/*.swift
           xcrun swiftc ios/assets/XGDiagnostic.swift ios/ui/XGInput.swift ios/core/XGValidation.swift ios/ci/CrashTest.swift -o "$RUNNER_TEMP/verify"
           "$RUNNER_TEMP/verify"
       - name: Prepare pinned Telegram-iOS sources
@@ -109,7 +109,7 @@ jobs:
           rm -rf "$app/PlugIns" "$app/Watch" "$app/Extensions"
           if codesign -d "$app" 2>/dev/null; then codesign --remove-signature "$app"; fi
           rm -rf "$app/_CodeSignature" "$app/embedded.mobileprovision"
-          zip -qry "../XeroGram-13.2.1-$GITHUB_RUN_NUMBER.ipa" Payload
+          zip -qry "../XeroGram-13.3-$GITHUB_RUN_NUMBER.ipa" Payload
           cd ..
           shasum -a 256 XeroGram-*.ipa
       - uses: actions/upload-artifact@v4

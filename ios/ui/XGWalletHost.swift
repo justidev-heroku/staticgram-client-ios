@@ -9,6 +9,7 @@ import QrCodeUI
 import ComponentFlow
 import EmojiStatusComponent
 import WalletContext
+import WalletSendScreen
 
 @discardableResult
 func xgRouteLink(_ raw: String, context: AccountContext, navigation: NavigationController?) -> Bool {
@@ -446,8 +447,15 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
         if let peer {
             guard case let .user(user) = peer, user.botInfo == nil, peer.id != context.account.peerId else { xgMessage("Выберите другого получателя"); return }
         } else if !XGPayment.address(address ?? "") { xgMessage("Проверьте адрес"); return }
-        let form = XGSendController(context: context, peer: peer, kind: address == nil ? kind : .gram, address: address)
-        form.sent = { [weak self] in self?.refresh() }
+        guard let wallet = context.walletContext else { xgMessage("Кошелёк недоступен"); return }
+        let form: WalletSendScreen
+        let sent: () -> Void = { [weak self] in self?.refresh() }
+        if let peer {
+            form = WalletSendScreen(context: context, peer: peer, walletContext: wallet, refreshBalanceOnOpen: false, completed: sent)
+        } else if let address {
+            form = WalletSendScreen(context: context, walletContext: wallet, address: address, refreshBalanceOnOpen: false, completed: sent)
+        } else { return }
+        form.xgConfigure(stars: address == nil && kind == .stars)
         push(form)
     }
     @objc private func showTab() {

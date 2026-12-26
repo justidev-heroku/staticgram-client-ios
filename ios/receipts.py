@@ -1,7 +1,7 @@
 replace("submodules/TelegramApi/swift_scheme.tl",
-        "messageActionGramTransferLegacy#9329ea33",
+        "messageActionGramTransfer#34f87469",
         "messageActionSgStarsTransfer#ff0e4d1d flags:# outgoing:flags.1?true stars:long transaction_id:string comment:flags.0?string = MessageAction;\n"
-        "messageActionGramTransferLegacy#9329ea33")
+        "messageActionGramTransfer#34f87469")
 replace("submodules/TelegramCore/Sources/ApiUtils/StoreMessage_Telegram.swift",
         ".messageActionGiftTon, .messageActionGramTransfer,", ".messageActionGiftTon, .messageActionSgStarsTransfer, .messageActionGramTransfer,")
 replace("submodules/TelegramCore/Sources/ApiUtils/TelegramMediaAction.swift",
@@ -101,22 +101,25 @@ for target in ["action", "media"]:
     replace(bubble,"if case .gramTransfer = "+target+".action {","if "+target+".action.xgTransferCard {")
 transfer = chatComponents+"ChatMessageTransferBubbleContentNode/Sources/ChatMessageTransferBubbleContentNode.swift"
 replace(transfer,"if case .gramTransfer = action.action {","if action.action.xgTransferCard {")
-replace(transfer, "                guard case let .gramTransfer(amount, peerAddress, transactionId, comment, commentEncrypted, _) = action.action else {",'''                let starsReceipt = action.action.xgStarsReceipt
+replace(transfer, "                guard case let .gramTransfer(amount, peerAddress, transactionId, comment, commentEncrypted, onrampProviderName) = action.action else {",'''                let starsReceipt = action.action.xgStarsReceipt
                 let starsCard = starsReceipt != nil
                 let amount: Int64
                 let peerAddress: String
                 let transactionId: String
                 let comment: String?
                 let commentEncrypted: Bool
+                let onrampProviderName: String?
                 if let starsReceipt {
+                    onrampProviderName = nil
                     (amount, peerAddress, transactionId, comment, commentEncrypted) = (starsReceipt.amount, "", starsReceipt.transactionId, starsReceipt.comment, false)
-                } else if case let .gramTransfer(value, address, id, text, encrypted, _) = action.action {
+                } else if case let .gramTransfer(value, address, id, text, encrypted, provider) = action.action {
+                    onrampProviderName = provider
                     (amount, peerAddress, transactionId, comment, commentEncrypted) = (value, address, id, text, encrypted)
                 } else {''')
 replace(transfer,'let isIncoming = engineMessage.effectivelyIncoming(item.context.account.peerId)','let isIncoming = starsReceipt.map { !$0.outgoing } ?? engineMessage.effectivelyIncoming(item.context.account.peerId)')
 replace(transfer, "if let fiatState, let rate = fiatState.selectedRate {","if !starsCard, let fiatState, let rate = fiatState.selectedRate {")
 replace(transfer,"                    fiatValue: fiatValue","                    starsCard: starsCard, fiatValue: fiatValue")
-replace(transfer,"    fiatValue: String?\n) -> NSAttributedString","    starsCard: Bool, fiatValue: String?\n) -> NSAttributedString")
+replace(transfer,"    fiatValue: String?,\n    topUpProviderName: String?\n) -> NSAttributedString","    starsCard: Bool, fiatValue: String?,\n    topUpProviderName: String?\n) -> NSAttributedString")
 write(transfer, read(transfer)+'''
 private func xgStarAmount(_ amount: Int64) -> String {
     let formatter = NumberFormatter()
@@ -130,8 +133,6 @@ for name,expr in [('formattedAmount','xgStarAmount(amount)'),('localizedAmount',
 for blue,gold in [('0x0fddff','0xffedb5'),('0x0bdbff','0xffe6aa'),('0x0036b2','0x743506')]:
     replace(transfer, "textColor: UIColor(rgb: "+blue+")","textColor: UIColor(rgb: starsCard ? "+gold+" : "+blue+")")
 replace(transfer, "    private func updateDiamond() {",'''    private var xgStarsCard = false
-    private let xgStar = UIImageView()
-    private var xgFlight: XGTransferFlight?
     private static let xgGoldImage: UIImage = {
         let size = CGSize(width: 336, height: 336)
         return UIGraphicsImageRenderer(size: size).image { renderer in
@@ -142,30 +143,11 @@ replace(transfer, "    private func updateDiamond() {",'''    private var xgStar
         }
     }()
 
-    private func updateDiamond() {
-        self.xgStar.isHidden = !self.xgStarsCard
-        if self.xgStarsCard {
-            self.cardIcon?.removeFromSuperview()
-            self.cardIcon = nil
-            self.stopCardBackgroundMotion()
-            self.xgStar.image = UIImage(bundleImageName: "Premium/Stars/StarLarge")?.withRenderingMode(.alwaysOriginal)
-            self.xgStar.tintColor = .white
-            self.xgStar.contentMode = .scaleAspectFit
-            self.xgStar.frame = CGRect(x: self.cardNode.bounds.midX - 20, y: 15, width: 40, height: 40)
-            if self.xgStar.superview == nil { self.cardNode.view.addSubview(self.xgStar) }
-            return
-        }''')
+    private func updateDiamond() {''')
+replace(transfer, '        diamond.update(component: component)', '''        diamond.update(component: component)
+        diamond.xgCurrency(stars: self.xgStarsCard, theme: item.presentationData.theme.theme, visible: self.visibility != .none && !self.isAwaitingTransferFlight, size: size, width: 38.0)''')
 replace(transfer,'                        self.isIncomingTransfer = isIncoming','''                        self.isIncomingTransfer = isIncoming
                         self.xgStarsCard = starsCard
-                        self.xgFlight = nil
-                        if !isIncoming && (starsCard || transactionId.hasPrefix("d:")) {
-                            let key = XGTransferFlight.Key(account: item.context.account, peer: item.message.id.peerId.id._internalGetInt64Value(), operation: transactionId)
-                            self.xgFlight = XGTransferFlight(key: key, card: self.cardNode.view) { [weak self] in
-                                guard let self, self.visibility != .none else { return }
-                                self.animateTransferFlightLanding()
-                                self.animateRibbonGlint()
-                            }
-                        }
                         self.cardBackgroundNode.image = starsCard ? ChatMessageTransferBubbleContentNode.xgGoldImage : UIImage(bundleImageName: "Wallet/CardChatGradient")''')
 replace(transfer, "        self.renderedFiatState = fiatState\n        self.requestWalletFiatUpdateIfNeeded()",'''        self.renderedFiatState = fiatState
         if self.xgStarsCard || transactionId.hasPrefix("d:") {
