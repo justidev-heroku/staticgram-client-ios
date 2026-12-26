@@ -100,7 +100,20 @@ def intro(root, assets, replace):
         prev_page = current_page;
         return;
     }""")
-    replace(view, "@implementation RMIntroViewController", """typedef struct {
+    replace(view, "@implementation RMIntroViewController", """static CGPoint xgMascotCenter(CGRect bounds, CGFloat side, DeviceScreen screen) {
+    // At rest the midpoint of the eyes in XeroIntro is x = 80 + 0.83 * 256.
+    // Keep that anchor fixed while the head and hat move within the 512 pt canvas.
+    CGFloat faceOffset = side * (292.48 / 512.0 - 0.5);
+    CGFloat drop = 24.0;
+    if (screen == Inch35 || screen == Inch4) {
+        drop = -4.0;
+    } else if (screen == iPad || screen == iPadPro) {
+        drop = 12.0;
+    }
+    return CGPointMake(CGRectGetMidX(bounds) - faceOffset, CGRectGetMidY(bounds) + drop);
+}
+
+typedef struct {
     int page;
     double opacity;
 } XGIntroFrame;
@@ -146,7 +159,8 @@ static XGIntroFrame xgIntroFrame(int page, double position) {
             [strongSelf loadGL];""")
     replace(view, "        [self.view addSubview:_glkView];", """        [self.view addSubview:_glkView];
         if (self.xgMascot) {
-            self.xgMascot.center = CGPointMake(CGRectGetMidX(_glkView.bounds), CGRectGetMidY(_glkView.bounds));
+            _glkView.clipsToBounds = NO;
+            self.xgMascot.center = xgMascotCenter(_glkView.bounds, CGRectGetWidth(self.xgMascot.bounds), [self deviceScreen]);
             self.xgMascot.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
                 UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
             [_glkView addSubview:self.xgMascot];
@@ -168,7 +182,7 @@ static XGIntroFrame xgIntroFrame(int page, double position) {
     private let xgMascot = DefaultAnimatedStickerNodeImpl()""")
     replace(splash, "        self.controller.createStartButton = { [weak self] width in",
             """        let mascot = self.xgMascot
-        let size = CGSize(width: 120.0, height: 120.0)
+        let size = CGSize(width: 190.0, height: 190.0)
         let pixels = Int(size.width * UIScreen.main.scale)
         mascot.automaticallyLoadFirstFrame = true
         mascot.setup(source: AnimatedStickerNodeLocalFileSource(name: "XeroIntro"),

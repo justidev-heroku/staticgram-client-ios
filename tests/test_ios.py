@@ -415,7 +415,7 @@ def test_winter_intro(patched):
     assert asset.read_bytes() == (ROOT/'ios/assets/intro/XeroIntro.tgs').read_bytes()
     anim = json.loads(gzip.decompress(asset.read_bytes()))
     assert (anim['w'],anim['h'],anim['fr'],anim['op']-anim['ip']) == (512,512,60,180)
-    for check in ('CGSize(width: 120.0, height: 120.0)', '.still(.start) : .loop',
+    for check in ('CGSize(width: 190.0, height: 190.0)', '.still(.start) : .loop',
                   'AnimatedStickerNodeLocalFileSource(name: "XeroIntro")',
                   'if !self.theme.overallDarkAppearance', 'mascot?.visibility = visible'):
         assert check in source
@@ -424,6 +424,61 @@ def test_winter_intro(patched):
     assert 'scrollView.contentOffset.x / scrollView.bounds.size.width' in intro
     assert '[_glkView addSubview:self.xgMascot]' in intro
     assert '[self.xgMascot removeFromSuperview]' in intro
+
+
+def test_intro_mascot_alignment(patched, tmp_path):
+    import gzip
+    view = (patched/'submodules/RMIntro/Sources/platform/ios/RMIntroViewController.m').read_text()
+    assert 'xgMascotCenter(_glkView.bounds, CGRectGetWidth(self.xgMascot.bounds), [self deviceScreen])' in view
+    assert '_glkView.clipsToBounds = NO;' in view
+    asset = patched/'Telegram/Telegram-iOS/Resources/XeroIntro.tgs'
+    layers = {l['nm']: l for l in json.loads(gzip.decompress(asset.read_bytes()))['layers']}
+    frame = layers['Frame']['ks']
+    eyes = layers['XeroGram']['shapes'][1:3]
+    centers = [eye['ks']['k'][0]['s'][0]['v'][0][0] for eye in eyes]
+    anchor = frame['p']['k'][0] + sum(centers) / 2 * frame['s']['k'][0] / 100
+    enum = view[view.index('typedef enum {'):view.index('} DeviceScreen;') + len('} DeviceScreen;')]
+    geometry = view[view.index('static CGPoint xgMascotCenter'):view.index('typedef struct {\n    int page;')]
+    driver = tmp_path / 'layout.c'
+    driver.write_text("""
+#include <assert.h>
+#include <math.h>
+typedef double CGFloat;
+typedef struct { double x, y; } CGPoint;
+typedef struct { double width, height; } CGRect;
+#define CGRectGetMidX(r) ((r).width / 2.0)
+#define CGRectGetMidY(r) ((r).height / 2.0)
+#define CGPointMake(x,y) ((CGPoint){x,y})
+""" + enum + geometry + f"\nstatic const double anchor = {anchor};\n" + """
+static void check(DeviceScreen screen, double width, double glY, double pageY, double drop) {
+    double gl = (screen == iPad || screen == iPadPro) ? 240 : 200;
+    CGPoint p = xgMascotCenter((CGRect){gl, gl}, 190, screen);
+    double left = (width - gl) / 2 + p.x - 95;
+    double top = glY + p.y - 95;
+    assert(fabs(left + anchor / 512 * 190 - width / 2) < 0.001);
+    assert(p.y == gl / 2 + drop);
+    assert(left >= 0 && left + 190 <= width);
+    // The title lives in a scroll view positioned 20 pt below the origin.
+    assert(top >= 0 && top + 190 < 20 + pageY);
+}
+int main(void) {
+    check(Inch35, 320, 42, 215, -4);
+    check(Inch35, 320, 2, 175, -4);
+    check(Inch4, 320, 62, 245, -4);
+    check(Inch47, 375, 87, 295, 24);
+    check(Inch55, 402, 107, 330, 24);
+    check(Inch65, 414, 147, 370, 24);
+    check(iPad, 768, 211, 485, 12);
+    check(iPad, 1024, 121, 335, 12);
+    check(iPadPro, 1024, 331, 605, 12);
+    check(iPadPro, 1366, 221, 435, 12);
+    return 0;
+}
+""")
+    binary = tmp_path / 'layout'
+    subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', str(driver), '-o', str(binary)],
+                   check=True, timeout=30)
+    subprocess.run([str(binary)], check=True, timeout=10)
 
 
 def test_new_app_icons(patched):
