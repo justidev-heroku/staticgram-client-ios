@@ -89,41 +89,46 @@ replace(wallet + "WalletSendAmountCanvas.swift", 'numericCharacters + "GRAM" + c
 # Hold on to the original view during the sheet -> overlay -> bubble hand-off.
 premium = "submodules/TelegramUI/Components/Premium/"
 diamond = premium + "PremiumDiamondComponent/Sources/PremiumDiamondComponent.swift"
-after(premium + "PremiumDiamondComponent/BUILD", '        "//submodules/ComponentFlow",', '\n        "//submodules/TelegramUI/Components/Premium/PremiumStarComponent",')
-after(diamond, 'import ComponentFlow', '\nimport PremiumStarComponent')
-after(diamond, '        private let diamondLayer = InteractiveDiamondLayer(backgroundStars: false)', '''
-        private var xgStar: ComponentView<Empty>?
+# Telegram custom emoji 5848021027782661221. The amount field reserves 44 pt.
+shutil.copyfile(Path(PATCHES, "assets/XeroStar.tgs"), path("Telegram/Telegram-iOS/Resources/XeroStar.tgs"))
+after(premium + "PremiumDiamondComponent/BUILD", '        "//submodules/ComponentFlow",', """
+        "//submodules/AnimatedStickerNode:AnimatedStickerNode",
+        "//submodules/TelegramAnimatedStickerNode:TelegramAnimatedStickerNode",""")
+after(diamond, 'import ComponentFlow', '\nimport AnimatedStickerNode\nimport TelegramAnimatedStickerNode')
+after(diamond, '        private let diamondLayer = InteractiveDiamondLayer(backgroundStars: false)', """
+        private var xgStar: DefaultAnimatedStickerNodeImpl?
 
-        public func xgCurrency(stars: Bool, theme: PresentationTheme, visible: Bool, size: CGSize, width: CGFloat) {
+        public func xgCurrency(stars: Bool, visible: Bool, size: CGSize) {
             self.diamondLayer.isHidden = stars
             guard stars && visible else {
-                self.xgStar?.view?.removeFromSuperview()
+                self.xgStar?.visibility = false
+                self.xgStar?.view.removeFromSuperview()
                 self.xgStar = nil
                 return
             }
-            let star = self.xgStar ?? ComponentView<Empty>()
-            self.xgStar = star
-            let side = width * 1.65
-            let displaySize = star.update(
-                transition: .immediate,
-                component: AnyComponent(PremiumStarComponent(
-                    theme: theme, isIntro: false, isVisible: visible, hasIdleAnimations: visible && !UIAccessibility.isReduceMotionEnabled,
-                    colors: [UIColor(rgb: 0xfff099), UIColor(rgb: 0xffb52e), UIColor(rgb: 0xe57d02)],
-                    particleColor: UIColor(rgb: 0xffb52e)
-                )),
-                environment: {},
-                containerSize: CGSize(width: side, height: side)
-            )
-            if let view = star.view {
-                if view.superview == nil {
-                    view.isUserInteractionEnabled = false
-                    self.addSubview(view)
-                }
-                view.bounds = CGRect(origin: .zero, size: displaySize)
-                view.center = CGPoint(x: size.width / 2.0, y: size.height / 2.0)
+            let starSize = CGSize(width: 42.0, height: 42.0)
+            let star: DefaultAnimatedStickerNodeImpl
+            if let current = self.xgStar {
+                star = current
+            } else {
+                star = DefaultAnimatedStickerNodeImpl()
+                let pixels = Int(starSize.width * UIScreen.main.scale)
+                star.automaticallyLoadFirstFrame = true
+                star.setup(source: AnimatedStickerNodeLocalFileSource(name: "XeroStar"),
+                           width: pixels, height: pixels,
+                           playbackMode: UIAccessibility.isReduceMotionEnabled ? .still(.start) : .loop,
+                           mode: .direct(cachePathPrefix: nil))
+                star.view.isUserInteractionEnabled = false
+                self.addSubview(star.view)
+                self.xgStar = star
             }
+            star.frame = CGRect(x: (size.width - starSize.width) * 0.5,
+                                y: (size.height - starSize.height) * 0.5,
+                                width: starSize.width, height: starSize.height)
+            star.updateLayout(size: starSize)
+            star.visibility = true
         }
-''')
+""")
 after(diamond, "        public func spin(_ velocity: Float, decay: Float) {", """
             if let star = self.xgStar?.view, !UIAccessibility.isReduceMotionEnabled {
                 let turn = CABasicAnimation(keyPath: "transform.rotation.y")
@@ -134,8 +139,8 @@ after(diamond, "        public func spin(_ velocity: Float, decay: Float) {", ""
                 star.layer.add(turn, forKey: "xgStarTurn")
             }""")
 replace(animated, "        if let view = self.gramIcon.view as? InteractiveDiamondComponent.View, view.superview == nil {", """        (self.gramIcon.view as? InteractiveDiamondComponent.View)?.xgCurrency(
-            stars: self.xgStars, theme: theme, visible: isVisible && self.isApplicationInForeground,
-            size: self.gramAnimationSize, width: 34.0
+            stars: self.xgStars, visible: isVisible && self.isApplicationInForeground,
+            size: self.gramAnimationSize
         )
         if let view = self.gramIcon.view as? InteractiveDiamondComponent.View, view.superview == nil {""")
 after(flight, 'final class ChatWalletTransferAnimation {', '''

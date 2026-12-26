@@ -226,7 +226,8 @@ def test_native_receipt_repeat_and_animation_cleanup(patched):
     assert 'if self.transaction?.id.hasPrefix("d:") == true {\n                sendScreen.xgConfigure(stars: false)' in transaction
     diamond = (components/'Premium/PremiumDiamondComponent/Sources/PremiumDiamondComponent.swift').read_text()
     assert 'guard stars && visible else {' in diamond
-    assert 'self.xgStar?.view?.removeFromSuperview()' in diamond and 'self.xgStar = nil' in diamond
+    assert 'self.xgStar?.view.removeFromSuperview()' in diamond and 'self.xgStar = nil' in diamond
+    assert diamond.index('self.xgStar?.visibility = false') < diamond.index('self.xgStar?.view.removeFromSuperview()')
     form = (components/'Wallet/WalletSendScreen/Sources/WalletSendScreen.swift').read_text()
     start = form.index('private func xgSubmit')
     submit = form[start:form.index('private func send()', start)]
@@ -334,8 +335,8 @@ def test_wallet_paging_and_form(patched):
     assert 'self.xgStars && !string.utf8.allSatisfy' in (wallet/'WalletSendAmountField.swift').read_text()
     assert 'xgCurrency(' in (wallet/'WalletSendAnimatedAmountField.swift').read_text()
     diamond = modules/'TelegramUI/Components/Premium/PremiumDiamondComponent'
-    assert 'PremiumStarComponent' in (diamond/'BUILD').read_text()
-    assert 'AnyComponent(PremiumStarComponent(' in (diamond/'Sources/PremiumDiamondComponent.swift').read_text()
+    assert 'PremiumStarComponent' not in (diamond/'BUILD').read_text()
+    assert 'PremiumStarComponent(' not in (diamond/'Sources/PremiumDiamondComponent.swift').read_text()
     assert 'xgShowFreshWarning(' in form
     interpreter = (modules/'TelegramCore/Sources/State/Sync/UpdateInterpreter+Messages.swift').read_text()
     assert 'type != "SESSION_TOO_FRESH" || xgShowFreshWarning(' in interpreter
@@ -566,3 +567,49 @@ def test_gram_emoji_source_and_tint(patched):
         assert 'Wallet/XGCrystal' in header
     assert 'button.tintColor = colors.pillText' in (peer/'ProfileScreen/Sources/PageCore/ProfilePageCore+Music.swift').read_text()
     assert 'b.tintColor = balanceTextColor' in (peer/'PeerInfoScreen/Sources/PeerInfoHeaderNode.swift').read_text()
+
+
+def test_amount_star_is_the_supplied_emoji(patched):
+    import gzip
+    import hashlib
+
+    asset = patched / 'Telegram/Telegram-iOS/Resources/XeroStar.tgs'
+    raw = asset.read_bytes()
+    assert raw == (ROOT / 'ios/assets/XeroStar.tgs').read_bytes()
+    # Telegram custom emoji 5848021027782661221 in TgPremiumIcons.
+    assert hashlib.sha256(raw).hexdigest() == 'af377f1f262a60ebdc5d7dc42db0187f1350082b98c285c39064a21fa2f8bc8a'
+    animation = json.loads(gzip.decompress(raw))
+    assert (animation['w'], animation['h'], animation['fr'], animation['op']-animation['ip']) == (512, 512, 60, 140)
+    diamond = patched / 'submodules/TelegramUI/Components/Premium/PremiumDiamondComponent'
+    code = (diamond / 'Sources/PremiumDiamondComponent.swift').read_text()
+    for module in ('AnimatedStickerNode', 'TelegramAnimatedStickerNode'):
+        assert f'"//submodules/{module}:{module}"' in (diamond / 'BUILD').read_text()
+        assert 'import ' + module in code
+    for part in ('self.diamondLayer.isHidden = stars', 'if let current = self.xgStar',
+                 'AnimatedStickerNodeLocalFileSource(name: "XeroStar")',
+                 'CGSize(width: 42.0, height: 42.0)', '(size.width - starSize.width) * 0.5',
+                 '(size.height - starSize.height) * 0.5', 'star.visibility = true',
+                 'isReduceMotionEnabled ? .still(.start) : .loop'):
+        assert part in code
+    assert code.count('star.setup(') == 1
+    assert 'xgStarTurn' in code and 'self.diamondLayer.spin(velocity, decay: decay)' in code
+
+
+def test_private_chat_gift_shortcut_without_subscription_prices(patched):
+    src = patched / 'submodules/TelegramUI/Sources'
+    code = (src / 'Chat/ChatControllerLoadDisplayNode.swift').read_text()
+    block = code.split('}, openPremiumGift: { [weak self] in', 1)[1].split('}, openSuggestPost:', 1)[0]
+    before, after = block.split('if state.premiumGiftOptions.isEmpty {', 1)
+    for check in ('peerId.namespace == Namespaces.Peer.CloudUser', 'user.id == peerId',
+                  '!user.isDeleted', 'user.botInfo == nil', '!user.flags.contains(.isSupport)',
+                  'state.disallowedGifts != TelegramDisallowedGifts.All', 'isPremiumDisabled',
+                  'case .scheduledMessages', 'guard self.context.starsContext != nil else'):
+        assert check in before
+    empty, priced = after.split('} else {', 1)
+    assert 'makeGiftOptionsController(' in empty and 'peerId: peerId, premiumOptions: []' in empty
+    assert 'hasBirthday: state.hasBirthdayToday' in empty and 'self.push(controller)' in empty
+    assert 'self?.hintPlayNextOutgoingGift()' in empty
+    assert 'presentAttachmentMenu' not in empty
+    assert priced.count('self.presentAttachmentMenu(subject: .gift)') == 1
+    assert 'incrementDismissedPremiumGiftSuggestion' in priced
+    assert 'mode: .gifts' in priced

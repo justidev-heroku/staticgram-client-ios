@@ -23,3 +23,35 @@ replace("submodules/TelegramCore/Sources/State/Sync/UpdateInterpreter+Messages.s
         '''            if type != "SESSION_TOO_FRESH" || xgShowFreshWarning(account: accountPeerId, popup: true) {
                 updatedState.addDisplayAlert(text, isDropAuth: type.hasPrefix("AUTH_KEY_DROP_"))
             }''')
+
+# The text-field shortcut is available even when the attachment menu omits
+# its gift tab because the server has no subscription plans for this peer.
+chat_load = "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift"
+replace(chat_load, "                self.presentAttachmentMenu(subject: .gift)", """
+                let state = self.presentationInterfaceState
+                guard let user = state.renderedPeer?.peer as? TelegramUser, user.id == peerId,
+                      !user.isDeleted, user.botInfo == nil, !user.flags.contains(.isSupport),
+                      state.disallowedGifts != TelegramDisallowedGifts.All,
+                      !PremiumConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isPremiumDisabled else {
+                    return
+                }
+                if case .scheduledMessages = state.subject {
+                    return
+                }
+                guard self.context.starsContext != nil else {
+                    let text = self.presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Подарки временно недоступны." : "Gifts are temporarily unavailable."
+                    self.present(textAlertController(context: self.context, title: nil, text: text, actions: [
+                        TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})
+                    ]), in: .window(.root))
+                    return
+                }
+                if state.premiumGiftOptions.isEmpty {
+                    let controller = self.context.sharedContext.makeGiftOptionsController(
+                        context: self.context, peerId: peerId, premiumOptions: [],
+                        hasBirthday: state.hasBirthdayToday, completion: { [weak self] in
+                            self?.hintPlayNextOutgoingGift()
+                        })
+                    self.push(controller)
+                } else {
+                    self.presentAttachmentMenu(subject: .gift)
+                }""")
