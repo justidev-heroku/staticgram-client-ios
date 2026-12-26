@@ -22,7 +22,7 @@ jobs:
         with:
           path: overlay
           persist-credentials: false
-      - name: Select Xcode and validate Swift
+      - name: Select Xcode
         run: |
           set -euo pipefail
           for app in /Applications/Xcode_27.1*.app /Applications/Xcode.app; do
@@ -32,6 +32,43 @@ jobs:
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           version=$(xcodebuild -version | tail -1 | awk '{print $NF}')
           echo "CACHE_BASE=xg-v1-$RUNNER_ARCH-$version-$UPSTREAM-" >> "$GITHUB_ENV"
+      - name: Restore Bazel cache
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/xerogram-bazel-cache
+          key: ${{ env.CACHE_BASE }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ env.CACHE_BASE }}
+          fail-on-cache-miss: true
+      - name: Require compatible Bazel cache
+        env:
+          MATCHED_KEY: ${{ steps.restore.outputs.cache-matched-key }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, stat
+          from pathlib import Path
+
+          base = os.environ.get("CACHE_BASE", "")
+          key = os.environ.get("MATCHED_KEY", "")
+          if not base or not re.fullmatch(re.escape(base) + r"[0-9]+-[0-9]+", key):
+              raise SystemExit("Missing or incompatible Bazel cache key")
+
+          root = Path.home() / "xerogram-bazel-cache"
+          if root.is_symlink() or not root.is_dir():
+              raise SystemExit("Bazel cache directory was not restored")
+          for folder, _, names in os.walk(root, followlinks=False):
+              for name in names:
+                  info = (Path(folder) / name).lstat()
+                  if stat.S_ISREG(info.st_mode) and info.st_size > 0:
+                      print("Restored Bazel cache", key)
+                      raise SystemExit(0)
+          raise SystemExit("Restored Bazel cache has no non-empty files")
+          PY
+      - name: Validate Swift
+        run: |
+          set -euo pipefail
           cd overlay
           xcrun swiftc -frontend -parse ios/ui/*.swift ios/core/*.swift ios/api/*.swift ios/assets/*.swift
           xcrun swiftc ios/assets/XGDiagnostic.swift ios/ui/XGInput.swift ios/core/XGValidation.swift ios/ci/CrashTest.swift -o "$RUNNER_TEMP/verify"
@@ -66,13 +103,6 @@ jobs:
             CrashReporting/Sources/CrashReport.swift
           xcrun swiftc -typecheck -warnings-as-errors -I "$RUNNER_TEMP" \
             DebugSettingsUI/Sources/XGCrashExport.swift
-      - name: Restore Bazel cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/xerogram-bazel-cache
-          key: ${{ env.CACHE_BASE }}${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            ${{ env.CACHE_BASE }}
       - name: Build arm64
         id: compile
         run: |

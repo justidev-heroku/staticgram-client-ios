@@ -119,11 +119,84 @@ def test_actions():
     restore, save = [s for s in steps if 'actions/cache/' in s.get('uses', '')]
     assert restore['with']['path'] == save['with']['path'] == '~/xerogram-bazel-cache'
     assert restore['with']['key'] == save['with']['key']
-    assert 'restore-keys' in restore['with'] and 'github.run_attempt' in save['with']['key']
+    assert restore['with']['restore-keys'].strip() == '${{ env.CACHE_BASE }}'
+    assert restore['with']['fail-on-cache-miss'] is True
+    assert restore['with']['key'] == '${{ env.CACHE_BASE }}${{ github.run_id }}-${{ github.run_attempt }}'
+    assert 'CACHE_BASE=xg-v1-$RUNNER_ARCH-$version-$UPSTREAM-' in WORKFLOW
+    gate = steps[steps.index(restore) + 1]
+    assert restore['id'] == 'restore'
+    assert gate['env']['MATCHED_KEY'] == '${{ steps.restore.outputs.cache-matched-key }}'
+    assert all(not step.get('continue-on-error') for step in (restore, gate))
+    compile_step = next(step for step in steps if step.get('id') == 'compile')
+    assert '--cacheDir="$HOME/xerogram-bazel-cache"' in compile_step['run']
+    assert steps.index(gate) < steps.index(compile_step) < steps.index(save)
+    assert 'if' not in gate and 'if' not in compile_step
+    assert all('swiftc' not in step.get('run', '') for step in steps[:steps.index(gate)])
     assert 'gh cache delete' not in WORKFLOW
     for step in steps:
         if 'run' in step:
             subprocess.run(['bash','-n'], input=step['run'], text=True, check=True)
+
+
+def run_cache_gate(home, matched, base=None):
+    wf = yaml.safe_load(WORKFLOW)
+    gate = next(step for step in wf['jobs']['ios']['steps'] if 'MATCHED_KEY' in step.get('env', {}))
+    if base is None:
+        base = f"xg-v1-ARM64-27A9275-{wf['env']['UPSTREAM']}-"
+    env = dict(os.environ, HOME=str(home), CACHE_BASE=base, MATCHED_KEY=matched)
+    return subprocess.run(['bash', '-c', gate['run']], cwd=home, env=env,
+                          text=True, capture_output=True, timeout=5)
+
+
+BUILD_12_BASE = 'xg-v1-ARM64-27A9275-d10d99b3fb847555e6b4c05e274a28e31204ca73-'
+BUILD_12_KEY = BUILD_12_BASE + '51971557856-3'
+
+
+def test_cache_gate_accepts_previous_build(tmp_path):
+    entry = tmp_path / 'xerogram-bazel-cache/cas/ab/entry'
+    entry.parent.mkdir(parents=True)
+    entry.write_bytes(b'cached output')
+    result = run_cache_gate(tmp_path, BUILD_12_KEY)
+    assert result.returncode == 0, result.stderr
+    assert BUILD_12_KEY in result.stdout
+    assert entry.read_bytes() == b'cached output'
+    assert run_cache_gate(tmp_path, '51971557856-3', base='').returncode != 0
+
+
+@pytest.mark.parametrize('key', [
+    '', BUILD_12_BASE, BUILD_12_KEY.replace('ARM64', 'X64'),
+    BUILD_12_KEY.replace('27A9275', '27B0000'), BUILD_12_KEY.replace('d10d99b3', 'deadbeef'),
+    BUILD_12_KEY + '-extra', BUILD_12_KEY + '\n::warning::test', BUILD_12_BASE + '１-２',
+    BUILD_12_BASE + '$(touch injected)', BUILD_12_BASE + 'a' * 16000,
+], ids=['miss', 'prefix', 'arch', 'xcode', 'upstream', 'suffix', 'newline', 'unicode', 'shell', 'long'])
+def test_cache_gate_rejects_bad_key_even_with_files(tmp_path, key):
+    root = tmp_path / 'xerogram-bazel-cache'
+    root.mkdir()
+    (root / 'stale').write_bytes(b'old')
+    result = run_cache_gate(tmp_path, key)
+    assert result.returncode and 'incompatible Bazel cache key' in result.stderr
+    assert not (tmp_path / 'injected').exists()
+
+
+@pytest.mark.parametrize('kind', ['missing', 'empty', 'zero', 'linked-root', 'linked-dir', 'linked-file'])
+def test_cache_gate_requires_restored_regular_file(tmp_path, kind):
+    root = tmp_path / 'xerogram-bazel-cache'
+    other = tmp_path / 'outside'
+    other.mkdir()
+    (other / 'data').write_bytes(b'outside')
+    if kind == 'linked-root':
+        root.symlink_to(other, target_is_directory=True)
+    elif kind != 'missing':
+        root.mkdir()
+        if kind == 'zero':
+            (root / 'entry').touch()
+        elif kind == 'linked-dir':
+            (root / 'dir').symlink_to(other, target_is_directory=True)
+        elif kind == 'linked-file':
+            (root / 'file').symlink_to(other / 'data')
+    result = run_cache_gate(tmp_path, BUILD_12_KEY)
+    assert result.returncode and 'Bazel cache' in result.stderr
+    assert 'Restored Bazel cache ' not in result.stdout
 
 
 def test_native_actions_and_persistence(patched):
