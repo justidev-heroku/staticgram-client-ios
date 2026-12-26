@@ -613,3 +613,50 @@ def test_private_chat_gift_shortcut_without_subscription_prices(patched):
     assert priced.count('self.presentAttachmentMenu(subject: .gift)') == 1
     assert 'incrementDismissedPremiumGiftSuggestion' in priced
     assert 'mode: .gifts' in priced
+
+
+def test_system_web_app_entry_points(patched):
+    modules = patched / 'submodules'
+    web = (modules / 'WebUI/Sources/WebAppController.swift').read_text()
+    chat = (modules / 'TelegramUI/Sources/Chat/ChatControllerOpenWebApp.swift').read_text()
+    assert chat.count('xgMainLaunch:') == 1
+    assert 'xgMainLaunch: url.isEmpty && !isInline)' in chat
+    assert 'if url.isEmpty {\n                    webViewSignal = context.engine.messages.requestMainWebView(' in chat
+    assert 'self.xgMainLaunch = params.xgMainLaunch' in web
+    assert 'self.load(url: parsedUrl, systemEntry: controller.xgMainLaunch)' in web
+    assert 'let xgMainLaunch: Bool' in web and 'xgMainLaunch: Bool = false' in web
+    menu = web.split('self.context.engine.messages.requestWebView(', 1)[1]
+    assert 'fromMenu: controller.source == .menu' in menu
+    assert 'strongSelf.load(url: parsedUrl, systemEntry: strongSelf.controller?.source == .menu)' in menu
+    assert '!self.xgIsRegisteredMenu(url)' in web
+    assert 'root["xg_system_web_apps"]' in web
+    assert 'controller.botId.namespace == Namespaces.Peer.CloudUser' in web
+    assert 'apps[String(controller.botId.id._internalGetInt64Value())]' in web
+    assert '/botfather/' not in web and '93372553' not in web
+    assert 'self.load(url: parsedUrl)' in web.split('func loadExternal(', 1)[1].split('func setupWebView()', 1)[0]
+
+
+def test_system_web_app_navigation_and_config_retry(patched):
+    sources = patched / 'submodules/WebUI/Sources'
+    web = (sources / 'WebAppController.swift').read_text()
+    code = (sources / 'XGSystemWebAppLaunch.swift').read_text()
+    assert code == (ROOT / 'ios/native/XGSystemWebAppLaunch.swift').read_text()
+    assert web.index('!self.xgLaunch.prepare(') < web.index('self.webView?.load(URLRequest(url: url))')
+    assert 'address != nil || isTelegramMeLink(url.absoluteString)' in web
+    assert 'self.context.engine.accountData.refreshedAppConfiguration()' in web
+    assert 'self.xgConfigRequest.dispose()' in web
+    assert 'self.load(url: url, systemEntry: true, configuration: config)' in web
+    assert 'timeout(8.0, queue: .mainQueue(), alternate: .single(nil))' in web
+    assert 'self?.xgRetryLaunch(url)' in web and 'self.xgLaunchError(url)' in web
+    policy = web.split('decidePolicyFor navigationAction:', 1)[1].split('createWebViewWith', 1)[0]
+    assert policy.index('self.xgLaunch.consume(') < policy.index('if isTelegramMeLink(url)')
+    assert 'navigationAction.targetFrame?.isMainFrame == true' in policy
+    assert 'navigationAction.navigationType == .other' in policy
+    assert 'method: navigationAction.request.httpMethod' in policy
+    assert 'decisionHandler(.cancel)' in policy and 'self.controller?.openUrl(' in policy
+    for part in ('defer { pending = nil }', 'mainFrame, initial, method == "GET"',
+                 'address.utf8.elementsEqual(registered.utf8)', 'url.absoluteString.utf8.elementsEqual(pending.utf8)',
+                 'registered.hasPrefix("https://")', 'parts.percentEncodedQuery == nil', 'parts.user == nil'):
+        assert part in code
+    assert 'ios/native/XGSystemWebAppLaunch.swift ios/ci/SystemWebAppTest.swift' in WORKFLOW
+    assert WORKFLOW.count('"$RUNNER_TEMP/verify-webapp"') == 2

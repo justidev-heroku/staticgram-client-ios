@@ -36,6 +36,8 @@ jobs:
           xcrun swiftc -frontend -parse ios/ui/*.swift ios/core/*.swift ios/api/*.swift ios/assets/*.swift
           xcrun swiftc ios/assets/XGDiagnostic.swift ios/ui/XGInput.swift ios/core/XGValidation.swift ios/ci/CrashTest.swift -o "$RUNNER_TEMP/verify"
           "$RUNNER_TEMP/verify"
+          xcrun swiftc -warnings-as-errors ios/native/XGSystemWebAppLaunch.swift ios/ci/SystemWebAppTest.swift -o "$RUNNER_TEMP/verify-webapp"
+          "$RUNNER_TEMP/verify-webapp"
       - name: Prepare pinned Telegram-iOS sources
         run: |
           set -euo pipefail
