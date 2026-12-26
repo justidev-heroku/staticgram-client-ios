@@ -1,0 +1,37 @@
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
+load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
+load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
+
+# Only the standalone SnapshotTesting product. InlineSnapshotTesting needs SwiftSyntax.
+swift_library(
+    name = "SnapshotTesting",
+    testonly = True,
+    srcs = ["@xg_snapshottesting//:sources"],
+    module_name = "SnapshotTesting",
+)
+
+swift_library(
+    name = "XeroGramUISnapshotTestsLib",
+    testonly = True,
+    srcs = ["TransferPanelTests.swift"],
+    data = glob(["References/*.png"], allow_empty = True),
+    deps = [
+        ":SnapshotTesting",
+        "//third-party/xerogram-ui:ComponentsKit",
+        "//third-party/xerogram-ui:FloatingPanel",
+    ],
+)
+
+# Match the upstream GlassBackgroundComponent test runner.
+ios_test_runner(
+    name = "SnapshotRunner",
+    device_type = "iPhone 17",
+    os_version = "26.5",
+)
+
+ios_unit_test(
+    name = "XeroGramUISnapshotTests",
+    minimum_os_version = "15.0",
+    runner = ":SnapshotRunner",
+    deps = [":XeroGramUISnapshotTestsLib"],
+)

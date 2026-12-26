@@ -48,3 +48,20 @@ filegroup(
 exports_files(["LICENSE"])
 """,
 )
+
+# pointfreeco/swift-snapshot-testing 1.19.7
+http_archive(
+    name = "xg_snapshottesting",
+    urls = ["https://codeload.github.com/pointfreeco/swift-snapshot-testing/tar.gz/1488390b0735e726564b948bf08b384398bdab5c"],
+    type = "tar.gz",
+    strip_prefix = "swift-snapshot-testing-1488390b0735e726564b948bf08b384398bdab5c",
+    sha256 = "4fb2c2833a056906f2d2bcc47a221515afd4fcda55cb72811587eb4b8d05c93c",
+    build_file_content = """
+filegroup(
+    name = "sources",
+    srcs = glob(["Sources/SnapshotTesting/**/*.swift"], allow_empty = False),
+    visibility = ["//visibility:public"],
+)
+exports_files(["LICENSE"])
+""",
+)
