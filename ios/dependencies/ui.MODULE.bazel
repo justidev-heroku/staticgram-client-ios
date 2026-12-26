@@ -28,6 +28,11 @@ filegroup(
     srcs = glob(["Sources/ComponentsKit/**/*.swift"], allow_empty = False),
     visibility = ["//visibility:public"],
 )
+filegroup(
+    name = "assets",
+    srcs = glob(["Sources/ComponentsKit/Resources/Assets.xcassets/**"], allow_empty = False),
+    visibility = ["//visibility:public"],
+)
 exports_files(["LICENSE", "Sources/ComponentsKit/Resources/PrivacyInfo.xcprivacy"])
 """,
 )

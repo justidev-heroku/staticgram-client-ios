@@ -260,7 +260,8 @@ replace(BUILD, "<string>tg</string>", "<string>xg</string>")
 ui_package = Path(ROOT, "third-party/xerogram-ui")
 ui_package.mkdir()
 dependencies = Path(PATCHES, "dependencies")
-shutil.copyfile(dependencies / "BUILD.bazel", ui_package / "BUILD.bazel")
+for filename in ("BUILD.bazel", "ComponentsKitResources.swift"):
+    shutil.copyfile(dependencies / filename, ui_package / filename)
 shutil.copytree(Path(PATCHES, "ci/Snapshots"), ui_package / "tests")
 with open(path("MODULE.bazel"), "a") as module:
     module.write("\n" + (dependencies / "ui.MODULE.bazel").read_text())

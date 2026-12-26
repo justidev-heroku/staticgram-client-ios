@@ -10,7 +10,10 @@ swift_library(
 
 swift_library(
     name = "ComponentsKit",
-    srcs = ["@xg_componentskit//:sources"],
+    srcs = [
+        "ComponentsKitResources.swift",
+        "@xg_componentskit//:sources",
+    ],
     data = [":XeroGramUIResources"],
     module_name = "ComponentsKit",
     visibility = ["//submodules/TelegramUI:__pkg__", "//third-party/xerogram-ui:__subpackages__"],
@@ -24,7 +27,7 @@ swift_library(
     visibility = ["//submodules/TelegramUI:__pkg__", "//third-party/xerogram-ui:__subpackages__"],
 )
 
-# Keep the three MIT notices and the ComponentsKit privacy manifest in a separate bundle.
+# Package the ComponentsKit catalog, privacy manifest and MIT notices together.
 genrule(
     name = "Notices",
     srcs = [
@@ -54,6 +57,7 @@ apple_resource_bundle(
     infoplists = [":ResourcesInfo"],
     resources = [
         ":Notices",
+        "@xg_componentskit//:assets",
         "@xg_componentskit//:Sources/ComponentsKit/Resources/PrivacyInfo.xcprivacy",
     ],
 )
