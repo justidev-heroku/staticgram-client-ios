@@ -384,7 +384,7 @@ def test_receipt_flight_and_reuse(patched):
     assert 'xgGiftImage.isHidden = true' in gift
     receipt = (chat/'ChatMessageTransferBubbleContentNode/Sources/ChatMessageTransferBubbleContentNode.swift').read_text()
     assert 'starsReceipt.amount, "", starsReceipt.transactionId' in receipt
-    assert 'diamond.xgCurrency(stars: self.xgStarsCard' in receipt and 'animateTransferFlightLanding()' in receipt
+    assert 'animateTransferFlightLanding()' in receipt
 
 
 def test_wallet_paging_and_form(patched):
@@ -406,7 +406,6 @@ def test_wallet_paging_and_form(patched):
     assert 'self.xgStars != nil ? transferId' in form and 'spinForTransfer()' in form
     assert 'self.xgStars ? "Stars" : "GRAM"' in (wallet/'WalletSendAmountField.swift').read_text()
     assert 'self.xgStars && !string.utf8.allSatisfy' in (wallet/'WalletSendAmountField.swift').read_text()
-    assert 'xgCurrency(' in (wallet/'WalletSendAnimatedAmountField.swift').read_text()
     diamond = modules/'TelegramUI/Components/Premium/PremiumDiamondComponent'
     assert 'PremiumStarComponent' not in (diamond/'BUILD').read_text()
     assert 'PremiumStarComponent(' not in (diamond/'Sources/PremiumDiamondComponent.swift').read_text()
@@ -642,6 +641,25 @@ def test_gram_emoji_source_and_tint(patched):
     assert 'b.tintColor = balanceTextColor' in (peer/'PeerInfoScreen/Sources/PeerInfoHeaderNode.swift').read_text()
 
 
+def test_currency_signature_and_both_call_sites(patched):
+    # Build 13 passed Swift parsing, but the receipt still supplied an obsolete theme argument.
+    components = patched / 'submodules/TelegramUI/Components'
+    diamond = (components / 'Premium/PremiumDiamondComponent/Sources/PremiumDiamondComponent.swift').read_text()
+    receipt = (components / 'Chat/ChatMessageTransferBubbleContentNode/Sources/ChatMessageTransferBubbleContentNode.swift').read_text()
+    amount = (components / 'Wallet/WalletSendScreen/Sources/WalletSendAnimatedAmountField.swift').read_text()
+    assert 'public func xgCurrency(stars: Bool, visible: Bool, size: CGSize, width: CGFloat = 42.0)' in diamond
+    assert 'let starSize = CGSize(width: width, height: width)' in diamond
+    assert receipt.count('.xgCurrency(') == amount.count('.xgCurrency(') == 1
+    assert (
+        'diamond.xgCurrency(stars:self.xgStarsCard,'
+        'visible:self.visibility!=.none&&!self.isAwaitingTransferFlight,size:size,width:38.0)'
+    ) in ''.join(receipt.split())
+    assert (
+        '?.xgCurrency(stars:self.xgStars,visible:isVisible&&self.isApplicationInForeground,'
+        'size:self.gramAnimationSize)'
+    ) in ''.join(amount.split())
+
+
 def test_amount_star_is_the_supplied_emoji(patched):
     import gzip
     import hashlib
@@ -660,7 +678,7 @@ def test_amount_star_is_the_supplied_emoji(patched):
         assert 'import ' + module in code
     for part in ('self.diamondLayer.isHidden = stars', 'if let current = self.xgStar',
                  'AnimatedStickerNodeLocalFileSource(name: "XeroStar")',
-                 'CGSize(width: 42.0, height: 42.0)', '(size.width - starSize.width) * 0.5',
+                 '(size.width - starSize.width) * 0.5',
                  '(size.height - starSize.height) * 0.5', 'star.visibility = true',
                  'isReduceMotionEnabled ? .still(.start) : .loop'):
         assert part in code

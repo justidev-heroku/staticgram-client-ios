@@ -145,7 +145,7 @@ replace(transfer, "    private func updateDiamond() {",'''    private var xgStar
 
     private func updateDiamond() {''')
 replace(transfer, '        diamond.update(component: component)', '''        diamond.update(component: component)
-        diamond.xgCurrency(stars: self.xgStarsCard, theme: item.presentationData.theme.theme, visible: self.visibility != .none && !self.isAwaitingTransferFlight, size: size, width: 38.0)''')
+        diamond.xgCurrency(stars: self.xgStarsCard, visible: self.visibility != .none && !self.isAwaitingTransferFlight, size: size, width: 38.0)''')
 replace(transfer,'                        self.isIncomingTransfer = isIncoming','''                        self.isIncomingTransfer = isIncoming
                         self.xgStarsCard = starsCard
                         self.cardBackgroundNode.image = starsCard ? ChatMessageTransferBubbleContentNode.xgGoldImage : UIImage(bundleImageName: "Wallet/CardChatGradient")''')

@@ -98,7 +98,7 @@ after(diamond, 'import ComponentFlow', '\nimport AnimatedStickerNode\nimport Tel
 after(diamond, '        private let diamondLayer = InteractiveDiamondLayer(backgroundStars: false)', """
         private var xgStar: DefaultAnimatedStickerNodeImpl?
 
-        public func xgCurrency(stars: Bool, visible: Bool, size: CGSize) {
+        public func xgCurrency(stars: Bool, visible: Bool, size: CGSize, width: CGFloat = 42.0) {
             self.diamondLayer.isHidden = stars
             guard stars && visible else {
                 self.xgStar?.visibility = false
@@ -106,7 +106,7 @@ after(diamond, '        private let diamondLayer = InteractiveDiamondLayer(backg
                 self.xgStar = nil
                 return
             }
-            let starSize = CGSize(width: 42.0, height: 42.0)
+            let starSize = CGSize(width: width, height: width)
             let star: DefaultAnimatedStickerNodeImpl
             if let current = self.xgStar {
                 star = current
