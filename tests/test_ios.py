@@ -1,6 +1,9 @@
 """Integration checks against a fresh Telegram-iOS tree, without running the app."""
+import ast
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -26,6 +29,111 @@ def patched(tmp_path_factory):
     shutil.copytree(source, target, symlinks=True, ignore=shutil.ignore_patterns(".git"))
     subprocess.run([sys.executable, ROOT / "ios/apply.py", target], check=True, timeout=180)
     return target
+
+
+UI_MODULE = ROOT / "ios/dependencies/ui.MODULE.bazel"
+UI_LIBRARIES = {
+    "xg_autolayout": ("componentskit/AutoLayout", "Sources/AutoLayout", 4),
+    "xg_componentskit": ("componentskit/ComponentsKit", "Sources/ComponentsKit", 132),
+    "xg_floatingpanel": ("scenee/FloatingPanel", "Sources", 26),
+    "xg_snapshottesting": ("pointfreeco/swift-snapshot-testing", "Sources/SnapshotTesting", 34),
+}
+
+
+def ui_archives():
+    # Read the literal http_archive arguments without executing the Starlark file.
+    archives = {}
+    for stmt in ast.parse(UI_MODULE.read_text()).body:
+        assert isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call)
+        assert stmt.value.func.id == "http_archive"
+        args = {k.arg: ast.literal_eval(k.value) for k in stmt.value.keywords}
+        assert args["name"] not in archives
+        archives[args["name"]] = args
+    assert archives.keys() == UI_LIBRARIES.keys()
+    return archives
+
+
+@pytest.mark.parametrize("name", UI_LIBRARIES)
+def test_ui_dependency_pins(name):
+    repo, sources, _ = UI_LIBRARIES[name]
+    pin = ui_archives()[name]
+    sha = pin["strip_prefix"].split("-")[-1]
+    assert re.fullmatch("[0-9a-f]{40}", sha)
+    assert pin["strip_prefix"] == repo.split("/")[1] + "-" + sha
+    assert pin["urls"] == [f"https://codeload.github.com/{repo}/tar.gz/{sha}"]
+    assert pin["type"] == "tar.gz" and re.fullmatch("[0-9a-f]{64}", pin["sha256"])
+    assert f'glob(["{sources}/**/*.swift"], allow_empty = False)' in pin["build_file_content"]
+
+
+def test_ui_dependencies_in_patched_tree(patched):
+    module = (patched / "MODULE.bazel").read_text()
+    assert module.count(UI_MODULE.read_text()) == 1
+    assert module.count('http_archive = use_repo_rule(') == 1
+    app = (patched / "submodules/TelegramUI/BUILD").read_text()
+    package = patched / "third-party/xerogram-ui"
+    ui = (package / "BUILD.bazel").read_text()
+    for name in ("ComponentsKit", "FloatingPanel"):
+        assert app.count(f'"//third-party/xerogram-ui:{name}"') == 1
+        assert f'module_name = "{name}"' in ui
+    assert 'deps = [":AutoLayout"]' in ui
+    assert 'data = [":XeroGramUIResources"]' in ui
+    assert ui.count('//:LICENSE"') == 3 and "PrivacyInfo.xcprivacy" in ui
+    for target in (app, ui, (patched / "Telegram/BUILD").read_text()):
+        assert "snapshottesting" not in target.lower()
+        assert "xerogram-ui/tests" not in target
+    tests = (package / "tests/BUILD.bazel").read_text()
+    assert tests.count("testonly = True") == 2
+    assert '"@xg_snapshottesting//:sources"' in tests
+    assert 'minimum_os_version = "15.0"' in tests
+    example = (package / "tests/TransferPanelTests.swift").read_text()
+    for text in ("UKButton(model:", "FloatingPanelController()", "style: .light", "style: .dark",
+                 "strategy.snapshot(host)", "strategy.diffing.diffV2", "throw XCTSkip", "XCTFail(message)"):
+        assert text in example
+
+
+def test_ui_archives_with_bazel(tmp_path):
+    """Optional offline integration with real release archives and the pinned Bazel version."""
+    if not os.environ.get("XG_BAZEL") or not os.environ.get("XG_UI_ARCHIVES"):
+        pytest.skip("Set XG_BAZEL and XG_UI_ARCHIVES to verify local source archives")
+    bazel = Path(os.environ["XG_BAZEL"]).resolve(strict=True)
+    archives = Path(os.environ["XG_UI_ARCHIVES"]).resolve(strict=True)
+    # Bazel 9 requires the repository contents cache to be outside the main repo.
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "BUILD.bazel").touch()
+    module = workspace / "MODULE.bazel"
+    content = 'http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")\n'
+    content += UI_MODULE.read_text()
+    for name, pin in ui_archives().items():
+        archive = archives / (UI_LIBRARIES[name][0].split("/")[1] + ".tar.gz")
+        assert hashlib.sha256(archive.read_bytes()).hexdigest() == pin["sha256"]
+        content = content.replace(pin["urls"][0], archive.as_uri())
+
+    # Share only the unpacked Bazel distribution. Keep workspace and fetch caches private.
+    startup = [bazel, "--batch", "--ignore_all_rc_files", f"--output_user_root={tmp_path}/cache"]
+    if install := os.environ.get("XG_BAZEL_INSTALL_BASE"):
+        base = Path(install).resolve(strict=True)
+        assert (base / "install_base_key").is_file()
+        startup.append(f"--install_base={base}")
+
+    def query(labels):
+        return subprocess.run(
+            [*startup, "--host_jvm_args=-Xmx640m", "query", f"--repository_cache={tmp_path}/repo-cache",
+             "--noshow_progress", f"labels(srcs, {labels})"],
+            cwd=workspace, text=True, capture_output=True, timeout=600,
+        )
+
+    # Check the failure path first, before a successful fetch could populate the cache.
+    corrupt = tmp_path / "corrupt.tar.gz"
+    corrupt.write_bytes(b"damaged archive")
+    module.write_text(content.replace((archives / "AutoLayout.tar.gz").as_uri(), corrupt.as_uri()))
+    bad = query("@xg_autolayout//:sources")
+    assert bad.returncode != 0 and "checksum" in bad.stderr.lower(), bad.stderr
+    module.write_text(content)
+    good = query(" + ".join(f"@{name}//:sources" for name in UI_LIBRARIES))
+    assert good.returncode == 0, good.stderr
+    for name, (_, sources, count) in UI_LIBRARIES.items():
+        assert good.stdout.count(f"@{name}//:{sources}/") == count
 
 
 def test_cache_safety(tmp_path):
