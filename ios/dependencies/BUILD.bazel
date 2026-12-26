@@ -1,0 +1,59 @@
+load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
+load("@build_bazel_rules_apple//apple:resources.bzl", "apple_resource_bundle")
+load("//build-system/bazel-utils:plist_fragment.bzl", "plist_fragment")
+
+swift_library(
+    name = "AutoLayout",
+    srcs = ["@xg_autolayout//:sources"],
+    module_name = "AutoLayout",
+)
+
+swift_library(
+    name = "ComponentsKit",
+    srcs = ["@xg_componentskit//:sources"],
+    data = [":XeroGramUIResources"],
+    module_name = "ComponentsKit",
+    visibility = ["//submodules/TelegramUI:__pkg__", "//third-party/xerogram-ui:__subpackages__"],
+    deps = [":AutoLayout"],
+)
+
+swift_library(
+    name = "FloatingPanel",
+    srcs = ["@xg_floatingpanel//:sources"],
+    module_name = "FloatingPanel",
+    visibility = ["//submodules/TelegramUI:__pkg__", "//third-party/xerogram-ui:__subpackages__"],
+)
+
+# Keep the three MIT notices and the ComponentsKit privacy manifest in a separate bundle.
+genrule(
+    name = "Notices",
+    srcs = [
+        "@xg_autolayout//:LICENSE",
+        "@xg_componentskit//:LICENSE",
+        "@xg_floatingpanel//:LICENSE",
+    ],
+    outs = ["XeroGramUI-Licenses.txt"],
+    cmd = "cat $(SRCS) > $@",
+)
+
+plist_fragment(
+    name = "ResourcesInfo",
+    extension = "plist",
+    template = """
+    <key>CFBundleIdentifier</key>
+    <string>me.xerogram.ios.ui-resources</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleName</key>
+    <string>XeroGramUIResources</string>
+    """,
+)
+
+apple_resource_bundle(
+    name = "XeroGramUIResources",
+    infoplists = [":ResourcesInfo"],
+    resources = [
+        ":Notices",
+        "@xg_componentskit//:Sources/ComponentsKit/Resources/PrivacyInfo.xcprivacy",
+    ],
+)

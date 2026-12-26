@@ -256,6 +256,19 @@ print("[patch] .bazelrc: extensions disabled, indexing off")
 
 replace(BUILD, "<string>telegram</string>", "<string>xerogram</string>")
 replace(BUILD, "<string>tg</string>", "<string>xg</string>")
+# Use the existing Bzlmod http_archive rule. Bazel verifies each pinned source archive.
+ui_package = Path(ROOT, "third-party/xerogram-ui")
+ui_package.mkdir()
+dependencies = Path(PATCHES, "dependencies")
+shutil.copyfile(dependencies / "BUILD.bazel", ui_package / "BUILD.bazel")
+with open(path("MODULE.bazel"), "a") as module:
+    module.write("\n" + (dependencies / "ui.MODULE.bazel").read_text())
+replace("submodules/TelegramUI/BUILD",
+        '        "//submodules/CrashReporting:CrashReporting",',
+        '''        "//third-party/xerogram-ui:ComponentsKit",
+        "//third-party/xerogram-ui:FloatingPanel",
+        "//submodules/CrashReporting:CrashReporting",''')
+
 for folder,destination in [('core','TelegramCore'),('api','TelegramApi'),('ui','TelegramUI')]:
     for file in Path(PATCHES,folder).glob("*.swift"):
         shutil.copyfile(file, path("submodules/"+destination+"/Sources/"+file.name))

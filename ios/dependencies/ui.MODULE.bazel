@@ -1,0 +1,50 @@
+# componentskit/AutoLayout 1.0.1
+http_archive(
+    name = "xg_autolayout",
+    urls = ["https://codeload.github.com/componentskit/AutoLayout/tar.gz/fb4d7ea7ad5cfbaaf972506e6e23f87824345e4d"],
+    type = "tar.gz",
+    strip_prefix = "AutoLayout-fb4d7ea7ad5cfbaaf972506e6e23f87824345e4d",
+    sha256 = "e387eda30877cf8ede59c4ceae268fe734db6f13bb0801cad6faf4b5f29c649c",
+    build_file_content = """
+filegroup(
+    name = "sources",
+    srcs = glob(["Sources/AutoLayout/**/*.swift"], allow_empty = False),
+    visibility = ["//visibility:public"],
+)
+exports_files(["LICENSE"])
+""",
+)
+
+# componentskit/ComponentsKit 1.7.1
+http_archive(
+    name = "xg_componentskit",
+    urls = ["https://codeload.github.com/componentskit/ComponentsKit/tar.gz/0bfa4ff32bb990d7e21b731050579b74fdafed2b"],
+    type = "tar.gz",
+    strip_prefix = "ComponentsKit-0bfa4ff32bb990d7e21b731050579b74fdafed2b",
+    sha256 = "b43b8a8ca2b487ca8df042777ea84236691640d4f6b7315333f5d746d4cb03e5",
+    build_file_content = """
+filegroup(
+    name = "sources",
+    srcs = glob(["Sources/ComponentsKit/**/*.swift"], allow_empty = False),
+    visibility = ["//visibility:public"],
+)
+exports_files(["LICENSE", "Sources/ComponentsKit/Resources/PrivacyInfo.xcprivacy"])
+""",
+)
+
+# scenee/FloatingPanel 3.2.4
+http_archive(
+    name = "xg_floatingpanel",
+    urls = ["https://codeload.github.com/scenee/FloatingPanel/tar.gz/3db567a19ff81d2d3ce00399021ee87a4fccf7e0"],
+    type = "tar.gz",
+    strip_prefix = "FloatingPanel-3db567a19ff81d2d3ce00399021ee87a4fccf7e0",
+    sha256 = "44afe4b46618de4ba4654944cc4ff2273ca94ef67002d3460972230be966ee60",
+    build_file_content = """
+filegroup(
+    name = "sources",
+    srcs = glob(["Sources/**/*.swift"], allow_empty = False),
+    visibility = ["//visibility:public"],
+)
+exports_files(["LICENSE"])
+""",
+)
