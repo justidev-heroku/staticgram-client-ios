@@ -7,8 +7,20 @@ sub(settings,r'    if let tonState = data.tonState \{.*?\n    \}\n','')
 sub(settings,r'        if WalletConfiguration\.with\(appConfiguration: context\.currentAppConfiguration\.with \{ \$0 \}\)\.isAvailable \{\n            let balanceText: NSAttributedString.*?\n        \}', '''        items[.wallet]!.append(PeerInfoScreenDisclosureItem(id: 0, text: presentationData.strings.Settings_Money, icon: PresentationResourcesSettings.money, action: {
             interaction.openSettings(.wallet)
         }))''')
-sub(actions, r'        case \.ton:\n.*?            push\(self.context.sharedContext.makeWalletScreen\(context: self.context\)\)', '''        case .ton, .wallet:
-            push(self.context.sharedContext.makeWalletScreen(context: self.context))''')
+
+
+def patch_wallet_actions(source, push_wallet):
+    # 13.3 also opens the wallet inside a refresh callback. Only replace
+    # the two adjacent cases ending at the switch's final top-level push.
+    pattern = (
+        r'^        case \.ton:\n(?:            .*\n|\n)+'
+        r'        case \.wallet:\n(?:            .*\n|\n)*'
+        r'            ' + re.escape(push_wallet) + r'(?=\n        \}\n    \}$)'
+    )
+    sub(source, pattern, '        case .ton, .wallet:\n            ' + push_wallet, flags=re.M)
+
+
+patch_wallet_actions(actions, 'push(self.context.sharedContext.makeWalletScreen(context: self.context))')
 sub(shared,r'(?:    public func makeWalletScreen\(context: AccountContext, opensCollectibles: Bool\) -> ViewController \{).*?\n    \}', '''    public func makeWalletScreen(context: AccountContext, opensCollectibles: Bool) -> ViewController {
         return XGWalletHost(context: context, collections: opensCollectibles)
     }''')
@@ -143,8 +155,7 @@ rows = v2+"Settings/SettingsRowViews.swift"
 replace(rows, "f.walletAvailable = WalletConfiguration.with(appConfiguration: appConfiguration).isAvailable", "f.walletAvailable = true")
 replace(rows, "f.walletBalanceNano = settings.walletBalance", "f.walletBalanceNano = nil")
 replace(rows, "    if let tonState = data.tonState {\n        f.tonValue = tonState.balance.value\n    }", "")
-sub(v2+"Settings/SettingsActions.swift", r'        case \.ton:\n            if let tonContext = self\.tonContext .*?self\.trimPush\(context\.sharedContext\.makeWalletScreen\(context: context\)\)', '''        case .ton, .wallet:
-            self.trimPush(context.sharedContext.makeWalletScreen(context: context))''')
+patch_wallet_actions(v2+"Settings/SettingsActions.swift", 'self.trimPush(context.sharedContext.makeWalletScreen(context: context))')
 replace(settingsScreen,'    var isRefreshingWalletAvailability = false','')
 
 core = v2+"PageCore/ProfilePageCore.swift"

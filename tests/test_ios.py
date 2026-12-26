@@ -182,6 +182,24 @@ def test_profile_v2_link_awaits_before_navigation(patched):
     assert profile.index('if presentGlobally') < profile.index('presentGlobalController(info, nil)')
 
 
+@pytest.mark.parametrize("source,push_wallet", [
+    ("PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift",
+     "push(self.context.sharedContext.makeWalletScreen(context: self.context))"),
+    ("ProfileScreen/Sources/Settings/SettingsActions.swift",
+     "self.trimPush(context.sharedContext.makeWalletScreen(context: context))"),
+], ids=["classic", "v2"])
+def test_wallet_action_ends_switch_without_refresh_callback(patched, source, push_wallet):
+    text = (patched / "submodules/TelegramUI/Components/PeerInfo" / source).read_text()
+    # The first wallet push in 13.3 is nested. Its trailing else must not
+    # survive after replacing the two cases with a single direct route.
+    case = "        case .ton, .wallet:\n"
+    assert text.count(case) == 1
+    assert text.split(case, 1)[1].startswith("            " + push_wallet + "\n        }\n    }\n")
+    assert text.count(push_wallet) == 1
+    assert "        case .wallet:\n" not in text
+    assert "        case .ton:\n" not in text
+
+
 def test_routing_and_boundaries(patched):
     ui = patched/'submodules/TelegramUI'
     assert '<string>xg</string>' in (patched/'Telegram/BUILD').read_text()
