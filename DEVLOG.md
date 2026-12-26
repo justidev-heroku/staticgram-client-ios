@@ -214,3 +214,7 @@ GitHub Actions зарегистрировал запуск 52018505044, зада
 ## 26.12.2026 · Ресурсы ComponentsKit после сбоя №16
 В ios/dependencies объявлен каталог Assets.xcassets из закреплённого архива и подключён к XeroGramUIResources.bundle. Через ios/apply.py в модуль ComponentsKit добавлен ComponentsKitResources.swift с Bundle.module.
 По структуре IPA №12 учтено размещение в TelegramUIFramework и в основном приложении. Версии и контрольные суммы четырёх зависимостей не менялись.
+
+## 26.12.2026 · Проверка загрузки аватаров
+В ios/ci/Snapshots/AvatarResourceTests.swift добавлены независимые тесты изображения у AvatarVM и AvatarItemVM. Им не нужны эталонные снимки. В ios/ci/Snapshots/BUILD.bazel файл добавлен только в тестовую цель.
+В xerogram.yml перед сборкой ZIP подключён ios/ci/verify_ui_resources.py. Он проверяет наличие avatar_placeholder через assetutil в готовом Assets.car на Mac. Настройки кэша не менялись.

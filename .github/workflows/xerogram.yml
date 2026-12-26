@@ -139,6 +139,7 @@ jobs:
           test "$(plutil -extract CFBundleExecutable raw "$app/Info.plist")" = XeroGram
           plutil -extract CFBundleURLTypes json -o - "$app/Info.plist" | grep '"xg"'
           rm -rf "$app/PlugIns" "$app/Watch" "$app/Extensions"
+          python3 ../overlay/ios/ci/verify_ui_resources.py "$app"
           if codesign -d "$app" 2>/dev/null; then codesign --remove-signature "$app"; fi
           rm -rf "$app/_CodeSignature" "$app/embedded.mobileprovision"
           zip -qry "../XeroGram-13.3-$GITHUB_RUN_NUMBER.ipa" Payload

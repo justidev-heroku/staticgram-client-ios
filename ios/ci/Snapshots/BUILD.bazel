@@ -13,7 +13,10 @@ swift_library(
 swift_library(
     name = "XeroGramUISnapshotTestsLib",
     testonly = True,
-    srcs = ["TransferPanelTests.swift"],
+    srcs = [
+        "AvatarResourceTests.swift",
+        "TransferPanelTests.swift",
+    ],
     data = glob(["References/*.png"], allow_empty = True),
     deps = [
         ":SnapshotTesting",
