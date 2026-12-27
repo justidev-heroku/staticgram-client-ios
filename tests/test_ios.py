@@ -679,6 +679,152 @@ def test_login_is_not_country_dependent(patched):
     assert (ui/'AuthorizationSequenceController.swift').read_text().count('/login') >= 2
 
 
+def test_xg_login_policy(patched, tmp_path):
+    """Run the exact MTContext state machine without an iOS SDK or live login."""
+    context = (patched / 'submodules/MtProtoKit/Sources/MTContext.m').read_text()
+    begin, end = '// XG login policy begin', '// XG login policy end'
+    assert context.count(begin) == context.count(end) == 1
+    policy = context.split(begin, 1)[1].split(end, 1)[0]
+    driver = tmp_path / 'login.c'
+    driver.write_text("""
+#include <assert.h>
+#include <stdbool.h>
+""" + policy + """
+static void check(XGLoginState *state, bool eligible, bool result, bool removed,
+                  XGLoginStep expectedStep, XGLoginState expectedState) {
+    XGLoginStep step = XGLoginTransition(state, eligible, result, removed);
+    assert(step == expectedStep);
+    assert(*state == expectedState);
+}
+
+int main(void) {
+    const XGLoginState states[] = {XGLoginIdle, XGLoginChecking, XGLoginRetried, XGLoginFailed};
+    for (unsigned i = 0; i < sizeof(states) / sizeof(states[0]); ++i) {
+        for (int result = 0; result <= 1; ++result) {
+            for (int removed = 0; removed <= 1; ++removed) {
+                XGLoginState state = states[i];
+                check(&state, false, result, removed, XGIgnore, states[i]);
+                if (!result && state == XGLoginIdle)
+                    check(&state, true, result, removed, XGProbe, XGLoginChecking);
+                else if (!result && state == XGLoginRetried)
+                    check(&state, true, result, removed, XGFail, XGLoginFailed);
+                else if (result && state == XGLoginChecking)
+                    check(&state, true, result, removed, removed ? XGReplace : XGFail,
+                          removed ? XGLoginRetried : XGLoginFailed);
+                else
+                    check(&state, true, result, removed, XGIgnore, states[i]);
+            }
+        }
+    }
+
+    // Interleaved attempts. A stale response must not authorize a replacement
+    // even while another attempt is waiting for its own probe.
+    XGLoginState a = XGLoginIdle, b = XGLoginIdle;
+    check(&a, true, false, false, XGProbe, XGLoginChecking);
+    check(&a, true, false, false, XGIgnore, XGLoginChecking);
+    check(&b, true, false, false, XGProbe, XGLoginChecking);
+    check(&b, false, true, true, XGIgnore, XGLoginChecking);
+    check(&a, true, true, true, XGReplace, XGLoginRetried);
+    check(&a, true, true, true, XGIgnore, XGLoginRetried);
+    // Timeout or inconclusive result, then a late positive response.
+    check(&b, true, true, false, XGFail, XGLoginFailed);
+    check(&b, true, true, true, XGIgnore, XGLoginFailed);
+    // A second bind rejection is terminal. Do not retry or report it twice.
+    check(&a, true, false, false, XGFail, XGLoginFailed);
+    check(&a, true, false, false, XGIgnore, XGLoginFailed);
+    check(&a, true, true, true, XGIgnore, XGLoginFailed);
+    XGLoginState next = XGLoginIdle;
+    check(&next, true, false, false, XGProbe, XGLoginChecking);
+    assert(a == XGLoginFailed && b == XGLoginFailed);
+    return 0;
+}
+""")
+    binary = tmp_path / 'login'
+    subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', str(driver), '-o', str(binary)],
+                   check=True, timeout=30)
+    subprocess.run([str(binary)], check=True, timeout=10)
+
+
+def test_xg_login_no_duplicate_send_code(patched):
+    modules = patched / 'submodules'
+    core = (modules / 'TelegramCore/Sources/Authorization.swift').read_text()
+    send = core.split('public func sendAuthorizationCode(', 1)[1].split(
+        'enum ResendAuthorizationCodeReason:', 1)[0]
+    assert send.count('Api.functions.auth.sendCode(') == 1
+    # The only extra call allowed is the stock migration to the DC named by the server.
+    initial, migration = send.split('case Regex("(PHONE_|USER_|NETWORK_)MIGRATE_', 1)
+    assert initial.count('withLoginRecovery(account, account.network.request(sendCode,') == 1
+    assert migration.index('account.changedMasterDatacenterId(') < migration.index(
+        'withLoginRecovery(updatedAccount, updatedAccount.network.request(sendCode,')
+    assert send.count('.request(sendCode,') == 2
+    assert core.count('withLoginRecovery(') == 3  # definition, initial request and migration
+    assert send.count('timeout(20.0, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.timeout))') == 1
+    assert send.count('return codeAndAccount') == 1
+    assert not re.search(r'\bsendAuthorizationCode\(', send)
+    assert not re.search(r'\|>\s*(?:retry|restart)\w*\b', send)
+    assert core.count('context.xgBeginLogin(') == core.count('context.xgEndLogin(') == 1
+    assert send.count('pendingCode.start(') == 1
+    assert send.count('pendingCode') == 2  # declaration and one subscription
+    wrapper = initial.split('func withLoginRecovery(', 1)[1].split('let codeAndAccount =', 1)[0]
+    assert 'let attempt = NSObject()' in wrapper
+    assert 'context.xgBeginLogin(attempt, datacenterId: account.network.datacenterId' in wrapper
+    assert wrapper.index('context.xgBeginLogin(') < wrapper.index('pendingCode.start(')
+    assert 'subscriber.putError(MTRpcError(errorCode: -1, errorDescription: "XG_LOGIN_BIND_FAILED"))' in wrapper
+    assert 'return .fail(.generic(info: (Int(error.errorCode), error.errorDescription)))' in migration
+    cleanup = wrapper.split('return ActionDisposable {', 1)[1]
+    assert 'context.xgEndLogin(attempt)' in cleanup and 'request.dispose()' in cleanup
+
+    ui = (modules / 'AuthorizationUI/Sources/AuthorizationSequenceController.swift').read_text()
+    login = ui.split('controller.loginWithNumber =', 1)[1].split('controller.loginWithPasskey =', 1)[0]
+    assert login.count('sendAuthorizationCode(') == 1
+    assert login.count('.startStrict(') == 1
+    assert login.index('controller?.inProgress == false') < login.index('controller?.inProgress = true')
+    assert ui.count('XG_LOGIN_BIND_FAILED') == 1
+    error = login.split('status == -1, reason == "XG_LOGIN_BIND_FAILED" {', 1)[1].split('break', 1)[0]
+    assert 'languageCode.hasPrefix("ru")' in error
+    assert 'Не удалось восстановить соединение' in error and 'Could not reconnect' in error
+    assert 'Common_OK' in error and '/login' not in error
+    assert 'controller.inProgress = false' in login and 'controller.dismissConfirmation()' in login
+    timeout = login.split('case .timeout:', 1)[1]
+    assert 'Login_NetworkError' in timeout and 'makeProxySettingsController(' in timeout
+
+
+def test_xg_login_probe_scope(patched):
+    mt = patched / 'submodules/MtProtoKit/Sources'
+    context = (mt / 'MTContext.m').read_text()
+    auth = (mt / 'MTDatacenterAuthAction.m').read_text()
+    assert 'strongSelf.xgRejectedKeyId = persistentAuthInfo.authKeyId;' in auth
+    rejection = context.split('if ([MTDatacenterAuthAction bindErrorMeansPermanentKeyIsUnknown:action.bindError]) {', 1)[1]
+    rejection = rejection.split('// The server no longer knows the permanent key', 1)[0]
+    assert 'parsedKey.selector == MTDatacenterAuthInfoSelectorEphemeralMain' in rejection
+    assert 'xgHandleRejectedLoginKey:action.xgRejectedKeyId dc:parsedKey.datacenterId' in rejection
+    begin = context.split('- (void)xgBeginLogin:', 1)[1].split('\n}', 1)[0]
+    assert 'dc <= 0 || self.authActionFactory != nil' in begin
+    assert '_xgLoginState = XGLoginIdle;' in begin
+    end = context.split('- (void)xgEndLogin:', 1)[1].split('\n}', 1)[0]
+    assert end.index('if (_xgLoginAttempt == attempt)') < end.index('[_xgLoginProbe dispose]')
+    cleanup = context.split('- (void)cleanup', 1)[1].split('\n}', 1)[0]
+    for block in (end, cleanup):
+        assert '_xgLoginAttempt = nil;' in block and '_xgLoginFailed = nil;' in block
+        assert block.index('[_xgLoginProbe dispose]') < block.index('_xgLoginProbe = nil;')
+    handler = context.split('- (void)xgHandleRejectedLoginKey:', 1)[1].split('\n}', 1)[0]
+    guards, steps = handler.split('switch (XGLoginTransition(', 1)
+    for check in ('attempt != _xgLoginAttempt', 'dc != _xgLoginDc', 'self.authActionFactory != nil',
+                  'key.authKeyId == keyId', '_datacenterAuthInfoById[main] == nil',
+                  '_datacenterAuthActions[main] == nil', '_tempKeyRefreshActions[main] == nil'):
+        assert check in guards
+    assert 'checkIfLoggedOut:' not in handler and 'contextLoggedOut:' not in handler
+    assert handler.count('authInfo:nil') == 1
+    replacement = steps.split('case XGReplace:', 1)[1].split('return;', 1)[0]
+    assert 'authInfo:nil selector:MTDatacenterAuthInfoSelectorPersistent' in replacement
+    assert 'selector:MTDatacenterAuthInfoSelectorEphemeralMain allowUnboundEphemeralKeys:false' in replacement
+    assert '_xgLoginFailed()' in steps.split('case XGFail:', 1)[1].split('return;', 1)[0]
+    probe = steps.split('case XGProbe:', 1)[1]
+    assert 'checkIfAuthKeyRemovedWithContext:self datacenterId:dc authKey:candidate' in probe
+    assert 'timeout:7.0 onQueue:[MTContext contextQueue] orSignal:[MTSignal single:@false]' in probe
+    assert 'xgHandleRejectedLoginKey:keyId dc:dc attempt:attempt verdict:removed' in probe
+
+
 def test_winter_intro(patched):
     import gzip
     sub = patched/'submodules'
