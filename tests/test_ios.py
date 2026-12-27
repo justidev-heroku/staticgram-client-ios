@@ -1098,3 +1098,57 @@ def test_system_web_app_navigation_and_config_retry(patched):
         assert part in code
     assert 'ios/native/XGSystemWebAppLaunch.swift ios/ci/SystemWebAppTest.swift' in WORKFLOW
     assert WORKFLOW.count('"$RUNNER_TEMP/verify-webapp"') == 2
+
+
+def test_device_language_resources(patched):
+    resource = patched / "Telegram/Telegram-iOS/Resources/XGWelcome.json"
+    assert resource.read_bytes() == (ROOT / "ios/assets/XGWelcome.json").read_bytes()
+    assert '"Telegram-iOS/Resources/**/*"' in (patched / "Telegram/BUILD").read_text()
+    packs = json.loads(resource.read_text())
+    assert len(packs) == 33 and {"ru", "ar", "en", "pt-br", "zh-hant", "zh-hans"} <= packs.keys()
+    for lang, pack in packs.items():
+        assert re.fullmatch(r"[a-z]{2}(?:-[a-z]{2,4})?", lang)
+        assert pack.keys() == packs["en"].keys()
+        assert all(isinstance(s, str) and s.strip() and len(s) < 1024 for s in pack.values())
+        assert pack["Tour.Title1"] == "XeroGram"
+        for page in range(1, 7):
+            assert pack[f"Tour.Title{page}"] and pack[f"Tour.Text{page}"]
+        assert pack["Login.PhoneAndCountryHelp"] and pack["Login.Continue"]
+    for lang, start, phone in [
+        ("ru", "Начать общение", "Телефон"),
+        ("ar", "بدء المراسلة", "هاتفك"),
+        ("en", "Start Messaging", "Your Phone"),
+    ]:
+        assert (packs[lang]["Tour.StartButton"], packs[lang]["Login.PhoneTitle"]) == (start, phone)
+
+
+def test_device_language_before_auth(patched):
+    sources = patched / "submodules/AuthorizationUI/Sources"
+    swift = (sources / "AuthorizationSequenceSplashController.swift").read_text()
+    assert (sources / "XGDeviceLanguage.swift").read_bytes() == (ROOT / "ios/assets/XGDeviceLanguage.swift").read_bytes()
+    assert "strings: self.presentationData.strings" in (sources / "AuthorizationSequenceController.swift").read_text()
+    assert "guard strings === defaultPresentationStrings else { return strings }" in swift
+    assert "preferred: Locale.preferredLanguages, available: Array(welcomePacks.keys)" in swift
+    assert "availableLocalizations.first" not in swift and "currentlySuggestedLocalization" not in swift
+    assert swift.count("self?.activateLocalization(welcome)") == 2
+    assert 'title: tour["Tour.StartButton"]' in swift and "welcomeStrings: tour" in swift
+    assert 'localizedTitle: "English", code: "en"' in swift
+    assert 'if code == "en"' in swift and "self?.activateLocalization(defaultPresentationStrings)" in swift
+    rm = patched / "submodules/RMIntro"
+    for path in ["PublicHeaders/RMIntro/RMIntroViewController.h", "Sources/platform/ios/RMIntroViewController.m"]:
+        assert "welcomeStrings:(NSDictionary<NSString *, NSString *> *)welcomeStrings" in (rm / path).read_text()
+    intro = (rm / "Sources/platform/ios/RMIntroViewController.m").read_text()
+    assert intro.index("englishStrings[key] = welcomeStrings[key];") < intro.index("_headlines = @[")
+
+
+def test_device_language_retry_and_timeout(patched):
+    source = patched / "submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift"
+    activation = source.read_text().split("private func activateLocalization", 1)[1]
+    assert "guard self.startButton.isEnabled else { return }" in activation
+    assert activation.index("get(LocalizationSettings.self) == nil") < activation.index("downloadAndApplyLocalization")
+    assert "guard let self, needsLanguage else { return .complete() }" in activation
+    assert "timeout(5.0, queue: .mainQueue(), alternate: .fail(.generic))" in activation
+    assert "catch` { _ -> Signal<Void, NoError> in .complete() }" in activation
+    assert activation.index("activation.start(completed:") < activation.rindex("get(LocalizationSettings.self)")
+    assert "stringsValue = welcome" in activation
+    assert activation.index("self?.startButton.isEnabled = true") < activation.index("self?.pressNext(strings: strings)")
