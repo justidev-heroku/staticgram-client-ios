@@ -74,6 +74,184 @@ sub(tcp, r"req\.AddrType = 1;\s*struct in_addr ip4;\s*inet_aton\(_scheme\.addres
     memcpy(req.DestAddr.Domain, domain, sizeof(domain) - 1);
     req.DestPort = {PORT};''')
 replace(config, "let (flags, id, ipAddress, port, secret) =", "let (flags, id, _, _, secret) =")
+# Restore an unauthorised phone login only while its original sendCode is pending.
+# The shared MTProto logout path also notifies signed-in accounts, so use the
+# native read-only probe directly and never issue a second sendCode here.
+mt = "submodules/MtProtoKit/"
+context = mt + "Sources/MTContext.m"
+replace(mt + "PublicHeaders/MtProtoKit/MTExternalActions.h",
+        "MTRpcError * _Nullable bindError;",
+        """MTRpcError * _Nullable bindError;
+@property (nonatomic) int64_t xgRejectedKeyId;""")
+replace(mt + "Sources/MTDatacenterAuthAction.m",
+        "strongSelf.bindError = error;",
+        """strongSelf.xgRejectedKeyId = persistentAuthInfo.authKeyId;
+            strongSelf.bindError = error;""")
+replace(mt + "PublicHeaders/MtProtoKit/MTContext.h",
+        "- (void)checkIfLoggedOut:(NSInteger)datacenterId;",
+        """- (void)checkIfLoggedOut:(NSInteger)datacenterId;
+
+- (void)xgBeginLogin:(NSObject * _Nonnull)attempt datacenterId:(NSInteger)dc failed:(void (^ _Nonnull)(void))failed
+    NS_SWIFT_NAME(xgBeginLogin(_:datacenterId:failed:));
+- (void)xgEndLogin:(NSObject * _Nonnull)attempt NS_SWIFT_NAME(xgEndLogin(_:));""")
+
+replace(context, "@interface MTContext () <MTDiscoverDatacenterAddressActionDelegate, MTDatacenterTransferAuthActionDelegate>",
+        """// XG login policy begin
+typedef enum { XGLoginIdle, XGLoginChecking, XGLoginRetried, XGLoginFailed } XGLoginState;
+typedef enum { XGIgnore, XGProbe, XGReplace, XGFail } XGLoginStep;
+
+static XGLoginStep XGLoginTransition(XGLoginState *state, bool eligible, bool isProbeResult, bool removed) {
+    if (!eligible) {
+        return XGIgnore;
+    }
+    if (isProbeResult) {
+        if (*state != XGLoginChecking) {
+            return XGIgnore;
+        }
+        *state = removed ? XGLoginRetried : XGLoginFailed;
+        return removed ? XGReplace : XGFail;
+    }
+    if (*state == XGLoginIdle) {
+        *state = XGLoginChecking;
+        return XGProbe;
+    }
+    if (*state == XGLoginRetried) {
+        *state = XGLoginFailed;
+        return XGFail;
+    }
+    return XGIgnore;
+}
+// XG login policy end
+
+@interface MTContext () <MTDiscoverDatacenterAddressActionDelegate, MTDatacenterTransferAuthActionDelegate>""")
+replace(context, "    int64_t _uniqueId;", """    int64_t _uniqueId;
+    NSObject *_xgLoginAttempt;
+    NSInteger _xgLoginDc;
+    XGLoginState _xgLoginState;
+    void (^_xgLoginFailed)(void);
+    id<MTDisposable> _xgLoginProbe;""")
+replace(context, "    NSDictionary *datacenterAuthActions = _datacenterAuthActions;",
+        """    _xgLoginAttempt = nil;
+    _xgLoginFailed = nil;
+    [_xgLoginProbe dispose];
+    _xgLoginProbe = nil;
+    NSDictionary *datacenterAuthActions = _datacenterAuthActions;""")
+replace(context, "// Same as a failed transfer: the waiters of a key that could not be created",
+        """// Each login owns one attempt on the serial context queue. The original
+// pending RPC resumes when its bound main key becomes available.
+- (void)xgBeginLogin:(NSObject *)attempt datacenterId:(NSInteger)dc failed:(void (^)(void))failed {
+    [[MTContext contextQueue] dispatchOnQueue:^{
+        if (dc <= 0 || self.authActionFactory != nil) {
+            return;
+        }
+        [_xgLoginProbe dispose];
+        _xgLoginProbe = nil;
+        _xgLoginAttempt = attempt;
+        _xgLoginDc = dc;
+        _xgLoginState = XGLoginIdle;
+        _xgLoginFailed = [failed copy];
+        // A prefetch may have stopped on this error before the user tapped Continue.
+        if ([self authInfoForDatacenterWithId:dc selector:MTDatacenterAuthInfoSelectorEphemeralMain] == nil) {
+            [self authInfoForDatacenterWithIdRequired:dc isCdn:false selector:MTDatacenterAuthInfoSelectorEphemeralMain allowUnboundEphemeralKeys:false];
+        }
+    }];
+}
+
+- (void)xgEndLogin:(NSObject *)attempt {
+    [[MTContext contextQueue] dispatchOnQueue:^{
+        if (_xgLoginAttempt == attempt) {
+            _xgLoginAttempt = nil;
+            _xgLoginFailed = nil;
+            [_xgLoginProbe dispose];
+            _xgLoginProbe = nil;
+        }
+    }];
+}
+
+- (void)xgHandleRejectedLoginKey:(int64_t)keyId dc:(NSInteger)dc attempt:(NSObject *)attempt verdict:(NSNumber *)verdict {
+    if (attempt == nil || attempt != _xgLoginAttempt || dc != _xgLoginDc || self.authActionFactory != nil) {
+        return;
+    }
+    MTDatacenterAuthInfo *key = [self authInfoForDatacenterWithId:dc selector:MTDatacenterAuthInfoSelectorPersistent];
+    NSNumber *main = authInfoMapIntegerKey((int32_t)dc, MTDatacenterAuthInfoSelectorEphemeralMain);
+    bool eligible = key != nil && key.authKeyId == keyId && _datacenterAuthInfoById[main] == nil
+        && _datacenterAuthActions[main] == nil && _tempKeyRefreshActions[main] == nil;
+    switch (XGLoginTransition(&_xgLoginState, eligible, verdict != nil, verdict.boolValue)) {
+        case XGIgnore:
+            return;
+        case XGFail:
+            _xgLoginFailed();
+            return;
+        case XGReplace:
+            [self updateAuthInfoForDatacenterWithId:dc authInfo:nil selector:MTDatacenterAuthInfoSelectorPersistent];
+            [self authInfoForDatacenterWithIdRequired:dc isCdn:false selector:MTDatacenterAuthInfoSelectorEphemeralMain allowUnboundEphemeralKeys:false];
+            return;
+        case XGProbe: {
+            MTDatacenterAuthKey *candidate = [[MTDatacenterAuthKey alloc] initWithAuthKey:key.authKey authKeyId:keyId validUntilTimestamp:key.validUntilTimestamp notBound:false];
+            MTSignal *probe = [[MTDiscoverConnectionSignals checkIfAuthKeyRemovedWithContext:self datacenterId:dc authKey:candidate]
+                timeout:7.0 onQueue:[MTContext contextQueue] orSignal:[MTSignal single:@false]];
+            __weak MTContext *weakSelf = self;
+            _xgLoginProbe = [probe startWithNextStrict:^(NSNumber *removed) {
+                [[MTContext contextQueue] dispatchOnQueue:^{
+                    [weakSelf xgHandleRejectedLoginKey:keyId dc:dc attempt:attempt verdict:removed];
+                }];
+            } file:__FILE_NAME__ line:__LINE__];
+            return;
+        }
+    }
+}
+
+// Same as a failed transfer: the waiters of a key that could not be created""")
+replace(context, "        // The server no longer knows the permanent key, so no retry can",
+        """        if (parsedKey.selector == MTDatacenterAuthInfoSelectorEphemeralMain && _xgLoginAttempt != nil) {
+            [self xgHandleRejectedLoginKey:action.xgRejectedKeyId dc:parsedKey.datacenterId attempt:_xgLoginAttempt verdict:nil];
+            return;
+        }
+        // The server no longer knows the permanent key, so no retry can""")
+
+auth = "submodules/TelegramCore/Sources/Authorization.swift"
+replace(auth, "        let codeAndAccount = account.network.request(sendCode, automaticFloodWait: false)",
+        """        // Limit recovery to the current sendCode RPC, including its stock DC migration.
+        func withLoginRecovery(_ account: UnauthorizedAccount, _ pendingCode: Signal<Api.auth.SentCode, MTRpcError>) -> Signal<Api.auth.SentCode, MTRpcError> {
+            return Signal { subscriber in
+                let context = account.network.context
+                let attempt = NSObject()
+                context.xgBeginLogin(attempt, datacenterId: account.network.datacenterId, failed: {
+                    subscriber.putError(MTRpcError(errorCode: -1, errorDescription: "XG_LOGIN_BIND_FAILED"))
+                })
+                let request = pendingCode.start(next: { value in
+                    subscriber.putNext(value)
+                }, error: { error in
+                    subscriber.putError(error)
+                }, completed: {
+                    subscriber.putCompletion()
+                })
+                return ActionDisposable {
+                    context.xgEndLogin(attempt)
+                    request.dispose()
+                }
+            }
+        }
+
+        let codeAndAccount = withLoginRecovery(account, account.network.request(sendCode, automaticFloodWait: false))""")
+replace(auth, "return updatedAccount.network.request(sendCode, automaticFloodWait: false)",
+        "return withLoginRecovery(updatedAccount, updatedAccount.network.request(sendCode, automaticFloodWait: false))")
+controller = "submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift"
+replace(controller, """            controller.loginWithNumber = { [weak self, weak controller] number, syncContacts in
+                guard let self else {""", """            controller.loginWithNumber = { [weak self, weak controller] number, syncContacts in
+                guard let self, controller?.inProgress == false else {""")
+replace(controller, """                                    case let .generic(info):
+                                        text = strongSelf.presentationData.strings.Login_UnknownError""",
+        """                                    case let .generic(info):
+                                        if let (status, reason) = info, status == -1, reason == "XG_LOGIN_BIND_FAILED" {
+                                            text = strongSelf.presentationData.strings.primaryComponent.languageCode.hasPrefix("ru")
+                                                ? "Не удалось восстановить соединение с XeroGram. Проверьте сеть и повторите вход."
+                                                : "Could not reconnect to XeroGram. Check your connection and try signing in again."
+                                            actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
+                                            break
+                                        }
+                                        text = strongSelf.presentationData.strings.Login_UnknownError""")
+
 # ---------------------------------------------------------------- 2. RSA
 with open(os.path.join(PATCHES, "assets/server_rsa.pub"), encoding="ascii") as f:
     pem_lines = [l for l in f.read().strip().splitlines() if l.strip()]
