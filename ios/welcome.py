@@ -204,3 +204,106 @@ static XGIntroFrame xgIntroFrame(int page, double position) {
             mascot?.visibility = visible
         }
         self.controller.createStartButton = { [weak self] width in""")
+
+
+def device_language(root, assets, replace, sub):
+    """Use the bundled subset until the normal full language pack is available."""
+    sources = "submodules/AuthorizationUI/Sources/"
+    splash = sources + "AuthorizationSequenceSplashController.swift"
+    shutil.copyfile(Path(assets) / "XGDeviceLanguage.swift",
+                    Path(root) / sources / "XGDeviceLanguage.swift")
+    shutil.copyfile(Path(assets) / "XGWelcome.json",
+                    Path(root) / "Telegram/Telegram-iOS/Resources/XGWelcome.json")
+
+    # PresentationData uses the singleton only when there are no saved settings.
+    # An explicitly selected English pack is a distinct instance.
+    replace(sources + "AuthorizationSequenceController.swift",
+            "AuthorizationSequenceSplashController(accountManager: self.sharedContext.accountManager, account: self.account, theme: self.presentationData.theme)",
+            "AuthorizationSequenceSplashController(accountManager: self.sharedContext.accountManager, account: self.account, theme: self.presentationData.theme, strings: self.presentationData.strings)")
+    replace(splash, "account: UnauthorizedAccount, theme: PresentationTheme) {",
+            "account: UnauthorizedAccount, theme: PresentationTheme, strings: PresentationStrings) {")
+    replace(splash, "    private let suggestedLocalization = Promise<SuggestedLocalizationInfo?>()",
+            """    private static let welcomePacks: [String: [String: String]] = {
+        guard let url = Bundle.main.url(forResource: "XGWelcome", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let packs = try? JSONDecoder().decode([String: [String: String]].self, from: data) else {
+            return [:]
+        }
+        return packs
+    }()
+
+    private static func welcomeStrings(_ strings: PresentationStrings) -> PresentationStrings {
+        guard strings === defaultPresentationStrings else { return strings }
+        let code = XGDeviceLanguage.select(preferred: Locale.preferredLanguages, available: Array(welcomePacks.keys))
+        guard let dict = welcomePacks[code] else { return strings }
+        return PresentationStrings(primaryComponent: PresentationStrings.Component(
+            languageCode: code, localizedName: Locale.current.localizedString(forIdentifier: code) ?? code,
+            pluralizationRulesCode: nil, dict: dict
+        ), secondaryComponent: defaultPresentationStrings.primaryComponent, groupingSeparator: "")
+    }""")
+    # Keep English as an explicit alternate on a fresh non-English installation.
+    # Never label one language with another language's server suggestion.
+    sub(splash, r"        self\.suggestedLocalization\.set\(.*?(?=        self\.controller = RMIntroViewController\()",
+        """        let welcome = Self.welcomeStrings(strings)
+        let language = welcome.primaryComponent.languageCode
+        let tour = Self.welcomePacks[language] ?? welcome.primaryComponent.dict
+        let localizationSignal = SSignal(generator: { subscriber in
+            if strings === defaultPresentationStrings && language != "en" {
+                let english = TGAvailableLocalization(title: "English", localizedTitle: "English", code: "en")
+                subscriber.putNext(TGSuggestedLocalization(info: english, continueWithLanguageString: "Continue in English", chooseLanguageString: "Choose Language", chooseLanguageOtherString: "Choose Language", englishLanguageNameString: "English"))
+            }
+            subscriber.putCompletion()
+            return SBlockDisposable(block: {})
+        })
+
+""")
+    replace(splash, "suggestedLocalizationSignal: localizationSignal)",
+            "suggestedLocalizationSignal: localizationSignal, welcomeStrings: tour)")
+    replace(splash, "        // The tour is shown in English (it reads the en bundle); the page indicator's VoiceOver label follows it.\n", "")
+    replace(splash, "defaultPresentationStrings.VoiceOver_Common_Page", "welcome.VoiceOver_Common_Page")
+    replace(splash, "defaultPresentationStrings.Items_NOfM", "welcome.Items_NOfM")
+    replace(splash, 'title: "Start Messaging", theme:', 'title: tour["Tour.StartButton"] ?? "Start Messaging", theme:')
+    replace(splash, 'self?.activateLocalization("en")', 'self?.activateLocalization(welcome)', count=2)
+    replace(splash, 'if let code = code {\n                self?.activateLocalization(code)',
+            'if code == "en" {\n                self?.activateLocalization(defaultPresentationStrings)')
+
+    # Re-read settings on tap. Do not overwrite an existing pack, including a
+    # manual English selection. A failed help.test can follow a successful save.
+    sub(splash, r"    private func activateLocalization\(_ code: String\) \{.*?(?=                let _ = \(accountManager.transaction \{ transaction -> PresentationStrings\? in)",
+        """    private func activateLocalization(_ welcome: PresentationStrings) {
+        guard self.startButton.isEnabled else { return }
+        self.controller.isEnabled = false
+        self.startButton.isEnabled = false
+        let accountManager = self.accountManager
+        let code = welcome.primaryComponent.languageCode
+        let activation = accountManager.transaction { transaction -> Bool in
+            return transaction.getSharedData(SharedDataKeys.localizationSettings)?.get(LocalizationSettings.self) == nil
+        }
+        |> deliverOnMainQueue
+        |> mapToSignal { [weak self] needsLanguage -> Signal<Void, NoError> in
+            guard let self, needsLanguage else { return .complete() }
+            return TelegramEngineUnauthorized(account: self.account).localization
+                .downloadAndApplyLocalization(accountManager: accountManager, languageCode: code)
+                |> timeout(5.0, queue: .mainQueue(), alternate: .fail(.generic))
+                |> `catch` { _ -> Signal<Void, NoError> in .complete() }
+        }
+        |> deliverOnMainQueue
+        self.activateLocalizationDisposable.set(activation.start(completed: { [weak self] in
+""")
+    replace(splash, "                        stringsValue = defaultPresentationStrings",
+            "                        stringsValue = welcome")
+    replace(splash, "                    self?.startButton.alpha = 1.0", "                    self?.startButton.isEnabled = true")
+    replace(splash, "            }))\n        })\n    }\n    \n    private func pressNext",
+            "        }))\n    }\n    \n    private func pressNext")
+    # The tour reads its titles in the initializer, before the views are built.
+    rm = "submodules/RMIntro/"
+    view = rm + "Sources/platform/ios/RMIntroViewController.m"
+    for filename in (rm + "PublicHeaders/RMIntro/RMIntroViewController.h", view):
+        signature = "suggestedLocalizationSignal:(SSignal *)suggestedLocalizationSignal"
+        replace(filename, signature, signature + " welcomeStrings:(NSDictionary<NSString *, NSString *> *)welcomeStrings")
+    replace(view, "        _englishStrings = englishStrings;", """        for (NSString *key in stringKeys) {
+            if (welcomeStrings[key].length > 0) {
+                englishStrings[key] = welcomeStrings[key];
+            }
+        }
+        _englishStrings = englishStrings;""")

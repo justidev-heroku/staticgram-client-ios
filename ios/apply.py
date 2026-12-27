@@ -345,6 +345,7 @@ import welcome
 welcome.login(replace)
 welcome.icons(ROOT, replace)
 welcome.intro(ROOT, os.path.join(PATCHES, "assets"), replace)
+welcome.device_language(ROOT, os.path.join(PATCHES, "assets"), replace, sub)
 replace("Telegram/Telegram-iOS/en.lproj/Localizable.strings",
         '"Tour.Title1" = "Telegram";\n', f'"Tour.Title1" = "{APP_NAME}";\n')
 print("[patch] intro: XeroGram winter mascot, title")
