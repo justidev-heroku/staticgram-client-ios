@@ -450,10 +450,10 @@ replace("submodules/TelegramUI/BUILD",
         "//third-party/xerogram-ui:FloatingPanel",
         "//submodules/CrashReporting:CrashReporting",''')
 
-for folder,destination in [('core','TelegramCore'),('api','TelegramApi'),('ui','TelegramUI')]:
+for folder,destination in [('core','TelegramCore'),('api','TelegramApi'),('ui','TelegramUI'),('settings','SettingsUI')]:
     for file in Path(PATCHES,folder).glob("*.swift"):
         shutil.copyfile(file, path("submodules/"+destination+"/Sources/"+file.name))
-for feature in ["receipts", "diagnostics", "routing", "profile", "native_send"]:
+for feature in ["receipts", "diagnostics", "routing", "profile", "native_send", "money_privacy"]:
     script = Path(PATCHES, feature + ".py")
     if script.exists():
         exec(compile(script.read_text(), str(script), "exec"))
