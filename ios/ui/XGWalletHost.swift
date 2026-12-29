@@ -116,6 +116,61 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
     private var purchased = false
     private let header = UIView(), pageBox = UIView()
     private let pager = UIScrollView()
+    private var profileFlight: XGProfileFlight?
+    private weak var profileBlur: UIView?
+    private var pendingRebuild = false
+
+    func prepareProfileTransition(button: UIButton?, cards: [SGWalletCard]) {
+        guard isPreview else { return }
+        original = cards
+        profileFlight = XGProfileFlight(button: button)
+        navigationPresentation = .flatModal
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard let flight = profileFlight, !flight.started else { return }
+        view.layoutIfNeeded()
+        animateProfile(out: false)
+    }
+
+    private func animateProfile(out: Bool) {
+        guard let flight = profileFlight, !flight.closing else { return }
+        header.isUserInteractionEnabled = false
+        menu.isEnabled = false
+        let face = faces.indices.contains(pages.currentPage) ? faces[pages.currentPage] : nil
+        flight.animate(in: view, kind: kind, face: face, out: out, update: { [weak self] background, neighbors, offset in
+            guard let self else { return }
+            self.profileBlur?.alpha = background
+            self.heading.alpha = background
+            self.back.alpha = background
+            self.menu.alpha = background
+            self.pageBox.alpha = neighbors
+            self.caption.alpha = neighbors
+            self.pages.alpha = neighbors
+            for button in [self.main, self.share, self.transfer] {
+                button.alpha = background
+                button.transform = CGAffineTransform(translationX: 0, y: offset * (80 + self.view.safeAreaInsets.bottom))
+            }
+        }, completion: { [weak self] in
+            guard let self else { return }
+            if out {
+                if let navigation = self.navigationController as? NavigationController {
+                    navigation.setViewControllers(navigation.viewControllers.filter { $0 !== self }, animated: false)
+                } else {
+                    self.dismiss()
+                }
+            } else {
+                self.header.isUserInteractionEnabled = true
+                self.menu.isEnabled = true
+                if self.pendingRebuild {
+                    self.pendingRebuild = false
+                    self.rebuild()
+                }
+                self.view.setNeedsLayout()
+            }
+        })
+    }
     private let pages = UIPageControl()
     private let caption = UILabel(), heading = UILabel()
     private let history = UITableView(frame: .zero, style: .insetGrouped)
@@ -159,7 +214,16 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
             blur.frame = view.bounds
             blur.autoresizingMask = [.flexibleWidth,.flexibleHeight]
             view.addSubview(blur)
-            view.backgroundColor = .black
+            if profileFlight != nil {
+                profileBlur = blur
+                view.backgroundColor = .clear
+                view.disablesInteractiveModalDismiss = true
+                for item in [blur, heading, back, menu, pageBox, pages, caption, main, share, transfer] as [UIView] {
+                    item.alpha = 0
+                }
+            } else {
+                view.backgroundColor = .black
+            }
         }
         heading.text = isPreview ? owner?.debugDisplayTitle : "Деньги"
         heading.textAlignment = .center
@@ -228,6 +292,7 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
                 }))
             }
         }
+        if profileFlight != nil { rebuild() }
         if let wallet = context.walletContext {
             observers.add((wallet.state |> deliverOnMainQueue).start(next: { [weak self] _ in self?.rebuild() }))
         }
@@ -251,12 +316,17 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
             self.purchased = result.purchased
             self.rebuild()
         }, error: { [weak self] _ in
-            self?.original = []
-            self?.rebuild()
+            guard let self, self.profileFlight == nil else { return }
+            self.original = []
+            self.rebuild()
         }))
     }
     private func rebuild() {
         guard let owner else { return }
+        if profileFlight?.active == true {
+            pendingRebuild = true
+            return
+        }
         var result: [SGWalletCard] = []
         for currency in [SGWalletCardKind.gram,.stars] {
             let saved = original.first(where: { $0.kind == currency })
@@ -319,7 +389,7 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
         }
         pageBox.frame = CGRect(x: 0,y: cardY,width: w,height: h)
         pager.frame = CGRect(x: (w-step)/2,y: 0,width: step,height: h)
-        for (i, face) in faces.enumerated() {
+        for (i, face) in faces.enumerated() where face.superview === pager {
             face.frame = CGRect(x: CGFloat(i)*step+7,y: 0,width: step-14,height: h)
         }
         pager.contentSize = CGSize(width: step * CGFloat(faces.count),height: h)
@@ -332,6 +402,22 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
         share.frame = CGRect(x: w-122,y: headerHeight-60,width: 50,height: 48)
         transfer.frame = share.frame.offsetBy(dx: 56,dy: 0)
     }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard profileFlight != nil, scrollView === pager, cards.count == 2, pager.bounds.width > 0 else { return }
+        let fraction = min(1, max(0, pager.contentOffset.x / pager.bounds.width))
+        func blend(_ first: UIColor, _ second: UIColor) -> UIColor {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            var x: CGFloat = 0, y: CGFloat = 0, z: CGFloat = 0, w: CGFloat = 0
+            guard first.resolvedColor(with: self.traitCollection).getRed(&r, green: &g, blue: &b, alpha: &a),
+                  second.resolvedColor(with: self.traitCollection).getRed(&x, green: &y, blue: &z, alpha: &w) else {
+                return fraction < 0.5 ? first : second
+            }
+            return UIColor(red: r + (x-r)*fraction, green: g + (y-g)*fraction,
+                           blue: b + (z-b)*fraction, alpha: a + (w-a)*fraction)
+        }
+        main.backgroundColor = blend(cards[0].kind.tint, cards[1].kind.tint)
+        main.tintColor = blend(.white, .black)
+    }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         if !decelerate { scrollViewDidEndDecelerating(scrollView) }
     }
@@ -342,7 +428,9 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
         if scrollView === pager { select(Int((pager.contentOffset.x / max(1,pager.frame.width)).rounded())) }
     }
     @objc private func pageChanged() {
-        select(pages.currentPage)
+        if profileFlight == nil || UIAccessibility.isReduceMotionEnabled {
+            select(pages.currentPage)
+        }
         pager.setContentOffset(CGPoint(x: pager.frame.width*CGFloat(pages.currentPage), y: 0),animated: true)
     }
     private func select(_ index: Int) {
@@ -355,7 +443,9 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
         guard !isPreview, let face = tap.view as? XGCardFace, !face.qr.bounds.contains(tap.location(in: face.qr)), let owner else { return }
         push(XGWalletHost(context: context,collections: false,profile: owner,kind: kind))
     }
-    @objc private func closeScreen() { dismiss() }
+    @objc private func closeScreen() {
+        if profileFlight != nil { animateProfile(out: true) } else { dismiss() }
+    }
     @objc private func openDomains() { present(sgDomainsController(context: context),animated: true) }
     @objc private func primary() { if isPreview && own && purchased { edit() } else { chooseTarget() } }
     @objc private func options() {

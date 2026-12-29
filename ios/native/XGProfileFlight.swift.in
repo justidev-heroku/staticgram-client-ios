@@ -1,0 +1,137 @@
+import UIKit
+import Display
+import TelegramCore
+
+// Only profile balance taps construct this transition. The live card is
+// temporarily lifted out of the clipped pager, including its animated emoji.
+final class XGProfileFlight {
+    private weak var button: UIButton?
+    private weak var stack: UIStackView?
+    private weak var pager: UIView?
+    private weak var movingFace: UIView?
+    private let cardContainer = UIView()
+    private let cardEdgeView = UIView()
+    private let cardMask = CAGradientLayer()
+    private let cardEdgeMask = CAGradientLayer()
+    private var sourceFrame: CGRect?
+    private var cardFrame = CGRect.zero
+    private var animationSize = CGSize.zero
+    private var originalFrame = CGRect.zero
+    private var usesFlight = false
+    private var progress: CGFloat = 0
+    private var background: CGFloat = 0
+    private var link: SharedDisplayLinkDriver.Link?
+    private(set) var closing = false
+    private(set) var started = false
+    var active: Bool { link != nil }
+
+    init(button: UIButton?) {
+        self.button = button
+        self.stack = button?.superview as? UIStackView
+        cardContainer.isUserInteractionEnabled = false
+        cardContainer.addSubview(cardEdgeView)
+        for mask in [cardMask, cardEdgeMask] {
+            mask.colors = (0 ... 8).map { index -> CGColor in
+                let t = CGFloat(index) / 8.0
+                return UIColor.black.withAlphaComponent(t * t * (3 - 2 * t)).cgColor
+            }
+            mask.startPoint = CGPoint(x: 0.5, y: 0)
+            mask.endPoint = CGPoint(x: 0.5, y: 1)
+        }
+    }
+
+    deinit { link?.invalidate() }
+
+    private func origin(in root: UIView, kind: SGWalletCardKind) -> CGRect? {
+        let tag = Int(kind.rawValue)
+        let source = stack?.arrangedSubviews.compactMap { $0 as? UIButton }.first { $0.tag == tag } ?? button
+        guard let source, source.tag == tag, let window = root.window, source.window === window,
+              !source.bounds.isEmpty, !UIAccessibility.isReduceMotionEnabled else { return nil }
+        let rect = source.convert(source.bounds, to: root)
+        guard root.bounds.intersects(rect) else { return nil }
+        var ancestor: UIView? = source
+        while let view = ancestor {
+            if view.isHidden || view.alpha < 0.01 { return nil }
+            if view.clipsToBounds && !view.bounds.intersects(source.convert(source.bounds, to: view)) { return nil }
+            ancestor = view.superview
+        }
+        return rect
+    }
+
+    private func restore() {
+        if let face = movingFace, let pager {
+            face.layer.transform = CATransform3DIdentity
+            pager.addSubview(face)
+            face.frame = originalFrame
+        }
+        movingFace = nil
+        cardContainer.removeFromSuperview()
+    }
+
+    func animate(in root: UIView, kind: SGWalletCardKind, face: UIView?, out: Bool,
+                 update: @escaping (CGFloat, CGFloat, CGFloat) -> Void,
+                 completion: @escaping () -> Void) {
+        guard !closing, out || !started else { return }
+        closing = out
+        started = true
+        let interrupted = active
+        link?.invalidate()
+        link = nil
+        if !interrupted, let face, let parent = face.superview, !face.bounds.isEmpty {
+            sourceFrame = origin(in: root, kind: kind)
+            if sourceFrame != nil {
+                animationSize = root.bounds.size
+                cardFrame = face.convert(face.bounds, to: root)
+                originalFrame = face.frame
+                pager = parent
+                movingFace = face
+                cardContainer.bounds = face.bounds
+                cardEdgeView.frame = cardContainer.bounds
+                root.addSubview(cardContainer)
+                cardEdgeView.addSubview(face)
+                face.frame = cardEdgeView.bounds
+                usesFlight = true
+            }
+        }
+        let from = progress
+        let fromBackground = background
+        let target: CGFloat = out ? 0 : 1
+        let duration: Double = usesFlight ? (out ? max(0.06, 0.3 * Double(from)) : 0.79) : 0.18
+        let start = CACurrentMediaTime()
+        // An interrupted opening reverses the same trajectory without jumping
+        // to the pose for a fully opened card.
+        let draw: (Double) -> Void = { [weak self, weak root] elapsed in
+            guard let self, let root else { return }
+            let t = min(1.0, max(0.0, elapsed / duration))
+            self.progress = from + (target - from) * CGFloat(t)
+            let fade = min(1, max(0, elapsed / min(duration, out ? 0.32 : 0.25)))
+            self.background = fromBackground + (target - fromBackground) * CGFloat(fade)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if self.usesFlight && (root.bounds.size != self.animationSize || UIAccessibility.isReduceMotionEnabled) {
+                self.restore()
+                self.usesFlight = false
+                root.setNeedsLayout()
+            }
+            let p = self.progress
+            let dismissing = out && !interrupted
+            var transform = CATransform3DIdentity
+            var center = CGPoint(x: self.cardFrame.midX, y: self.cardFrame.midY)
+            // XG_NATIVE_POSE
+            let neighbors = self.usesFlight ? smooth((p - 0.38) / 0.2) : p
+            update(self.background, neighbors, self.usesFlight ? 1 - buttonProgress : 0)
+            if t >= 1.0 {
+                self.link?.invalidate()
+                self.link = nil
+                self.restore()
+                self.usesFlight = false
+            }
+            CATransaction.commit()
+            if t >= 1.0 { completion() }
+        }
+        draw(0)
+        link = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max) { _ in
+            draw((SharedDisplayLinkDriver.shared.lastTargetTimestamp ?? CACurrentMediaTime()) - start)
+        }
+    }
+}

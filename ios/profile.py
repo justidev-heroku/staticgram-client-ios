@@ -226,3 +226,60 @@ sub(music, r'    func updateBalancePill\(frame: CGRect\?.*?\n    \}', '''    fun
         (self.controller as? ProfileScreen)?.openXGCard(sender.tag)
         (self.controller as? SettingsScreen)?.openXGCard(sender.tag)
     }''')
+
+# These targets depend on AccountContext but cannot import TelegramUI. Pass
+# the actual tapped view and displayed cards through a profile-only presenter.
+account_file = "submodules/AccountContext/Sources/AccountContext.swift"
+signature = ("func xgShowProfileCard(context: AccountContext, peerId: EnginePeer.Id, "
+             "button: UIButton, cards: [SGWalletCard], navigation: NavigationController)")
+write(account_file, read(account_file) + "\npublic protocol XGProfileCardPresenter: AnyObject {\n    " + signature + "\n}\n")
+shared_class = "public final class SharedAccountContextImpl: SharedAccountContext {"
+replace(shared, shared_class, shared_class[:-2] + ", XGProfileCardPresenter {\n" + """
+    private let xgProfileRequest = MetaDisposable()
+
+    public """ + signature + """ {
+        guard let source = navigation.topViewController, !(source is XGWalletHost),
+              let raw = Int32(exactly: button.tag), let kind = SGWalletCardKind(rawValue: raw),
+              cards.contains(where: { $0.kind == kind }) else { return }
+        let peer = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+        self.xgProfileRequest.set((peer |> take(1) |> deliverOnMainQueue).start(next: { [weak navigation, weak source, weak button] peer in
+            guard let navigation, let source, navigation.topViewController === source,
+                  !navigation.isBeingDismissed, let peer, peer.id == peerId else { return }
+            let controller = XGWalletHost(context: context, collections: false, profile: peer, kind: kind)
+            controller.prepareProfileTransition(button: button, cards: cards)
+            navigation.pushViewController(controller, animated: false, completion: {})
+        }))
+    }
+""")
+replace(screen, "            let target = self.peerId.id._internalGetInt64Value()", """            if let presenter = self.context.sharedContext as? XGProfileCardPresenter,
+               let navigation = self.controller?.navigationController as? NavigationController,
+               let button = self.headerNode.walletBalance?.arrangedSubviews.compactMap({ $0 as? UIButton }).first(where: { $0.tag == kind }) {
+                presenter.xgShowProfileCard(context: self.context, peerId: self.peerId, button: button, cards: self.headerNode.xgCards, navigation: navigation)
+                return
+            }
+            let target = self.peerId.id._internalGetInt64Value()""")
+replace(music, "(self.controller as? ProfileScreen)?.openXGCard(sender.tag)",
+        "(self.controller as? ProfileScreen)?.openXGCard(sender)")
+replace(vs, "    func openXGCard(_ kind: Int) {", """    func openXGCard(_ button: UIButton) {
+        if let presenter = self.context.sharedContext as? XGProfileCardPresenter,
+           let navigation = self.navigationController as? NavigationController {
+            presenter.xgShowProfileCard(context: self.context, peerId: self.peerId, button: button, cards: self.xgCards, navigation: navigation)
+            return
+        }
+        let kind = button.tag""")
+
+# Use Telegram 13.3's exact perspective, timing, slot clipping and spring.
+# XGCardFace is a regular UIView, with no WalletCardComponent texture margins.
+native_wallet = read("submodules/TelegramUI/Components/Wallet/PeerWalletScreen/Sources/PeerWalletScreen.swift")
+start_pose = native_wallet.index("            func smooth(_ value: CGFloat)", native_wallet.index("private func applyProgress("))
+end_pose = native_wallet.index("                let labelLift =", start_pose)
+motion = native_wallet[start_pose:end_pose]
+margin_start = motion.index("                let reach = WalletCardComponent.View.projectionReach")
+margin_end = motion.index("                let sideways =", margin_start)
+motion = motion[:margin_start] + "                let fit: CGFloat = 1.0\n" + motion[margin_end:]
+motion = motion.replace("if self.usesFlight, let source = self.sourceFrame {", "if self.usesFlight, let source = self.sourceFrame, let face = self.movingFace {")
+button_motion = next(line.strip() for line in native_wallet.splitlines() if "let buttonProgress = self.usesFlight ? flight(" in line)
+flight_file = "submodules/TelegramUI/Sources/XGProfileFlight.swift"
+write(flight_file, Path(PATCHES, "native/XGProfileFlight.swift.in").read_text(encoding="utf-8"))
+replace(flight_file, "            // XG_NATIVE_POSE",
+        motion.rstrip() + "\n                face.layer.transform = transform\n            }\n            " + button_motion)

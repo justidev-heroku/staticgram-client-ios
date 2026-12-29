@@ -1173,3 +1173,44 @@ def test_xg_websocket_patch(patched):
     assert "XGReceived(" in socket and "XGPartial(" in socket and "XGRequest(" in socket
     assert "UIApplicationWillEnterForegroundNotification" in socket and "nw_path_monitor_cancel" in socket
     assert "sendPingWithPongReceiveHandler" in socket and "sendCode" not in socket
+
+
+def test_xg_profile_only_card_presentation(patched):
+    ui = patched / "submodules/TelegramUI"
+    peer = ui / "Components/PeerInfo"
+    shared = (ui / "Sources/SharedAccountContext.swift").read_text()
+    assert "SharedAccountContextImpl: SharedAccountContext, XGProfileCardPresenter {" in shared
+    for target in ("PeerInfoScreen/Sources/PeerInfoScreen.swift", "ProfileScreen/Sources/ProfileScreen.swift"):
+        source = (peer / target).read_text()
+        assert "presenter.xgShowProfileCard(" in source and "button: button" in source
+    settings = (peer / "ProfileScreen/Sources/Settings/SettingsScreen.swift").read_text()
+    assert "xgShowProfileCard" not in settings
+    assert "self.xgProfileRequest.set(" in shared and "navigation.topViewController === source" in shared
+    assert "!(source is XGWalletHost)" in shared and "peer.id == peerId" in shared
+    host = (ui / "Sources/XGWalletHost.swift").read_text()
+    assert "prepareProfileTransition" not in host.split("final class XGWalletHost")[0]
+    assert "if profileFlight?.active == true" in host and "pendingRebuild = true" in host
+    assert "guard profileFlight != nil, scrollView === pager, cards.count == 2" in host
+    assert "pager.contentOffset.x / pager.bounds.width" in host
+    assert "blend(cards[0].kind.tint, cards[1].kind.tint)" in host
+
+
+def test_xg_native_profile_motion(patched):
+    ui = patched / "submodules/TelegramUI"
+    motion = (ui / "Sources/XGProfileFlight.swift").read_text()
+    template = (ROOT / "ios/native/XGProfileFlight.swift.in").read_text()
+    assert not (ROOT / "ios/ui/XGProfileFlight.swift").exists()
+    before, after = template.split("            // XG_NATIVE_POSE")
+    assert motion.startswith(before) and motion.endswith(after)
+    original = (ui / "Components/Wallet/PeerWalletScreen/Sources/PeerWalletScreen.swift").read_text()
+    assert "XG_NATIVE_POSE" not in motion and "WalletCardComponent." not in motion
+    for section, end in [("func smooth(_ value: CGFloat)", "if self.usesFlight,"),
+                         ("let halfWidth = self.cardFrame.width", "let reach = WalletCardComponent.View"),
+                         ("let sideways = self.cardFrame.width", "let labelLift =")]:
+        assert original[original.index(section):original.index(end, original.index(section))].strip() in motion
+    assert "0.79" in motion and "0.3 * Double(from)" in motion
+    assert "guard !closing, out || !started" in motion and "out && !interrupted" in motion
+    assert "source.window === window" in motion and "view.isHidden" in motion
+    assert "root.bounds.size != self.animationSize" in motion and "UIAccessibility.isReduceMotionEnabled" in motion
+    assert "face.layer.transform = CATransform3DIdentity" in motion
+    assert "face.layer.transform = transform" in motion and "pager.addSubview(face)" in motion
