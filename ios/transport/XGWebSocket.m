@@ -200,6 +200,16 @@ static const NSUInteger XGBufferLimit = 8 * 1024 * 1024;
     });
 }
 
+- (void)watchForSilence {
+    uint64_t token = ++_probeId;
+    if (!XGArmSilence(&_stream, token)) return;
+    __weak XGWebSocket *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), _queue, ^{
+        XGWebSocket *socket = weakSelf;
+        if (socket && XGSilenceDue(&socket->_stream, token)) [socket probe];
+    });
+}
+
 - (void)writeData:(NSData *)data {
     if (_stream.phase == XGDirect) {
         [_direct writeData:data];
@@ -216,6 +226,7 @@ static const NSUInteger XGBufferLimit = 8 * 1024 * 1024;
             [weakSelf fail:true];
         });
     }
+    if (!_media) [self watchForSilence];
     _queued += data.length;
     [_pending addObject:[data copy]];
     [self sendNext];
@@ -289,6 +300,7 @@ static const NSUInteger XGBufferLimit = 8 * 1024 * 1024;
         if (available < _read.length) {
             NSUInteger delta = XGPartial(&_read, available);
             if (delta) {
+                [self watchForSilence];
                 [_delegate connectionInterfaceDidReadPartialDataOfLength:delta tag:_read.tag];
             }
             break;

@@ -18,6 +18,7 @@ typedef struct {
     bool sent;
     bool received;
     uint64_t probe;
+    uint64_t silence;
 } XGStream;
 
 static inline bool XGUseDirect(XGRoute *route) {
@@ -43,6 +44,7 @@ static inline bool XGReceived(XGStream *stream, XGRoute *route) {
     if (stream->phase != XGConnected) return false;
     stream->received = true;
     stream->probe = 0;
+    stream->silence = 0;
     *route = (XGRoute){0};
     return true;
 }
@@ -58,6 +60,20 @@ static inline bool XGFailed(XGStream *stream, XGRoute *route, bool media, bool d
         }
     }
     stream->phase = XGClosed;
+    return true;
+}
+
+// A burst of writes gets one deadline. A later write cannot postpone it,
+// and an old callback cannot probe a new burst after an intervening reply.
+static inline bool XGArmSilence(XGStream *stream, uint64_t id) {
+    if (stream->phase != XGConnected || stream->silence || !id) return false;
+    stream->silence = id;
+    return true;
+}
+
+static inline bool XGSilenceDue(XGStream *stream, uint64_t id) {
+    if (stream->phase != XGConnected || stream->silence != id || !id) return false;
+    stream->silence = 0;
     return true;
 }
 

@@ -1173,6 +1173,33 @@ def test_xg_websocket_patch(patched):
     assert "XGReceived(" in socket and "XGPartial(" in socket and "XGRequest(" in socket
     assert "UIApplicationWillEnterForegroundNotification" in socket and "nw_path_monitor_cancel" in socket
     assert "sendPingWithPongReceiveHandler" in socket and "sendCode" not in socket
+    assert "if (!_media) [self watchForSilence];" in socket
+    assert "XGSilenceDue(&socket->_stream, token)) [socket probe]" in socket
+    assert "XGFinishProbe(&socket->_stream, token)) [socket fail:false]" in socket
+
+
+def test_sync_retry_scope_and_committed_cursor(patched):
+    core = patched / "submodules/TelegramCore/Sources"
+    gate = (core / "Network/NetworkRequestGate.swift").read_text()
+    methods = gate.split("switch request.shortMetadata.functionName", 1)[1].split("default:", 1)[0]
+    assert set(re.findall(r'"(\w+\.\w+)"', methods)) == {
+        "updates.getState", "updates.getDifference", "messages.getDialogs",
+        "messages.getPinnedDialogs", "messages.getDialogFilters"}
+    assert "options.needsTimeoutTimer = true" in methods
+    assert "if syncRead && !closedMeanwhile" in gate
+    assert "entry.claim(timedOut: true)" in gate
+    assert "if self.claimed || (timedOut && self.waitingForServer)" in gate
+    assert "context.floodWaitSeconds > 0" in gate
+    assert gate.index("entry.cancel?.dispose()") < gate.index("XG_SYNC_TIMEOUT")
+    assert "entry.fail(NetworkRequestGate.closedError)" in gate
+    # Neither an empty account nor a retry must synthesize a replacement pts.
+    sync = (core / "State/Sync/DifferencePolicy.swift").read_text()
+    assert "pts: state.pts" in sync and "qts: state.qts" in sync
+    assert "state.initialState.state != authorizedState" in sync
+    assert ".stateChangedMeanwhile" in sync
+    manager = (core / "State/AccountStateManager.swift").read_text()
+    assert "Api.functions.updates.getState())\n                        |> retryRequest" in manager
+    assert "retryingDifferenceRequest(requestDifference(network: network, from: authorizedState" in manager
 
 
 def test_xg_profile_only_card_presentation(patched):

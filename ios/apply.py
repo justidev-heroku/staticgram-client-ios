@@ -80,6 +80,49 @@ replace(config, "let (flags, id, ipAddress, port, secret) =", "let (flags, id, _
 mt = "submodules/MtProtoKit/"
 from transport.install import install as install_transport
 install_transport(mt, Path(PATCHES), path, replace, shutil.copyfile)
+# Synchronization reads are retried by TelegramCore from the committed state.
+# A busy socket can keep the transport alive while one of these never answers.
+gate = "submodules/TelegramCore/Sources/Network/NetworkRequestGate.swift"
+replace(gate, "let fail: () -> Void", "let fail: (MTRpcError) -> Void")
+replace(gate, "init(fail: @escaping () -> Void)", "init(fail: @escaping (MTRpcError) -> Void)")
+replace(gate, "let entry = Entry(fail: {", """let entry = Entry(fail: { error in""")
+replace(gate, "error: NetworkRequestGate.closedError,", "error: error,")
+replace(gate, "entry.fail()", "entry.fail(NetworkRequestGate.closedError)")
+replace(gate, "        func claim() -> Bool {", """        private var waitingForServer = false
+
+        func respectServerWait() {
+            self.lock.lock()
+            self.waitingForServer = true
+            self.lock.unlock()
+        }
+
+        func claim(timedOut: Bool = false) -> Bool {""")
+replace(gate, "if self.claimed {", "if self.claimed || (timedOut && self.waitingForServer) {")
+replace(gate, "        let forwarded = NetworkEngineRequest(", """        var options = request.options
+        let syncRead: Bool
+        switch request.shortMetadata.functionName ?? "" {
+        case "updates.getState", "updates.getDifference", "messages.getDialogs",
+             "messages.getPinnedDialogs", "messages.getDialogFilters":
+            syncRead = true
+            options.needsTimeoutTimer = true
+        default:
+            syncRead = false
+        }
+        let forwarded = NetworkEngineRequest(""")
+replace(gate, "options: request.options,", "options: options,")
+replace(gate, "                return request.shouldContinueAfterError(context)", """                if syncRead && context.floodWaitSeconds > 0 {
+                    entry.respectServerWait()
+                }
+                return request.shouldContinueAfterError(context)""")
+replace(gate, "        if closedMeanwhile {", """        if syncRead && !closedMeanwhile {
+            Queue.concurrentDefaultQueue().after(45.0) { [weak self, weak entry] in
+                guard let self, let entry, entry.claim(timedOut: true) else { return }
+                self.remove(id)
+                entry.cancel?.dispose()
+                entry.fail(MTRpcError(errorCode: 500, errorDescription: "XG_SYNC_TIMEOUT"))
+            }
+        }
+        if closedMeanwhile {""")
 context = mt + "Sources/MTContext.m"
 replace(mt + "PublicHeaders/MtProtoKit/MTExternalActions.h",
         "MTRpcError * _Nullable bindError;",

@@ -50,6 +50,34 @@ int main(void) {
     assert(XGFailed(&s, &route, false, false));
     assert(!XGFinishProbe(&s, 4));
     assert(!XGUseDirect(&route));
+    // The socket already returned getState for an empty account. The next
+    // write sees a black hole without a path change or a close frame.
+    s = (XGStream){0};
+    assert(XGSelect(&s, XGConnected));
+    assert(XGArmSilence(&s, 1));
+    assert(XGReceived(&s, &route));
+    assert(XGArmSilence(&s, 2));
+    assert(!XGArmSilence(&s, 3));
+    assert(!XGSilenceDue(&s, 1));
+    assert(XGSilenceDue(&s, 2));
+    assert(XGBeginProbe(&s, 4));
+    assert(!XGBeginProbe(&s, 5)); // concurrent wake
+    assert(XGFinishProbe(&s, 4));
+    assert(XGFailed(&s, &route, false, false));
+    assert(!XGFailed(&s, &route, false, false));
+    assert(!XGUseDirect(&route)); // reconnect via WSS
+    // First update after Wi-Fi -> LTE wins over the foreground ping.
+    s = (XGStream){0};
+    assert(XGSelect(&s, XGConnected));
+    assert(XGArmSilence(&s, 6));
+    assert(XGBeginProbe(&s, 7));
+    assert(XGReceived(&s, &route));
+    assert(!XGFinishProbe(&s, 7));
+    assert(!XGSilenceDue(&s, 6));
+    assert(XGArmSilence(&s, 8));
+    assert(XGFailed(&s, &route, false, false));
+    assert(!XGSilenceDue(&s, 8));
+    assert(!XGArmSilence(&s, 9));
     s = (XGStream){0};
     assert(XGSelect(&s, XGConnected));
     assert(XGFailed(&s, &route, false, false));
