@@ -1152,3 +1152,24 @@ def test_device_language_retry_and_timeout(patched):
     assert activation.index("activation.start(completed:") < activation.rindex("get(LocalizationSettings.self)")
     assert "stringsValue = welcome" in activation
     assert activation.index("self?.startButton.isEnabled = true") < activation.index("self?.pressNext(strings: strings)")
+
+
+def test_xg_websocket_patch(patched):
+    mt = patched / "submodules/MtProtoKit"
+    sources = mt / "Sources"
+    tcp = (sources / "MTTcpConnection.m").read_text()
+    transport = (sources / "MTTcpTransport.m").read_text()
+    socket = (sources / "XGWebSocket.m").read_text()
+    assert '"Network",' in (mt / "BUILD").read_text()
+    assert "transportContext.xgMedia || scheme.media" in transport
+    assert "transportContext.connection.xgRoute = transportContext.xgRoute" in transport
+    assert tcp.index("if (_socket == nil) {") < tcp.index("if (!_xgManualProxy && _mtpIp == nil && _socksIp == nil && !_interface.length)")
+    assert tcp.index("if (!XGUseDirect(") < tcp.index("[[XGWebSocket alloc]")
+    assert "[socket resetDelegate];" in tcp and "GCDAsyncSocket *socket = _socket;" not in tcp
+    assert "if (_readyToSendData) return;" in tcp and "xgStartStream" in tcp
+    assert 'wss://web.xerogram.me/apiws' in socket and 'protocols:@[@"binary"]' in socket
+    assert "completionHandler(nil)" in socket and "didReceiveChallenge" not in socket
+    assert "if (_media && XGFirstWrite(&_stream))" in socket and "5 * NSEC_PER_SEC" in socket
+    assert "XGReceived(" in socket and "XGPartial(" in socket and "XGRequest(" in socket
+    assert "UIApplicationWillEnterForegroundNotification" in socket and "nw_path_monitor_cancel" in socket
+    assert "sendPingWithPongReceiveHandler" in socket and "sendCode" not in socket

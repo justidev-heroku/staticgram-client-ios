@@ -78,6 +78,8 @@ replace(config, "let (flags, id, ipAddress, port, secret) =", "let (flags, id, _
 # The shared MTProto logout path also notifies signed-in accounts, so use the
 # native read-only probe directly and never issue a second sendCode here.
 mt = "submodules/MtProtoKit/"
+from transport.install import install as install_transport
+install_transport(mt, Path(PATCHES), path, replace, shutil.copyfile)
 context = mt + "Sources/MTContext.m"
 replace(mt + "PublicHeaders/MtProtoKit/MTExternalActions.h",
         "MTRpcError * _Nullable bindError;",
