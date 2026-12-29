@@ -118,7 +118,13 @@ private func xgBalanceGlyph(_ stars: Bool) -> UIImage? {
 cards = r'''    private let xgRequest = MetaDisposable()
     private(set) var xgCards: [SGWalletCard] = []
 
-    func openXGCard(_ kind: Int) {
+    func openXGCard(_ button: UIButton) {
+        if let presenter = self.context.sharedContext as? XGProfileCardPresenter,
+           let navigation = self.navigationController as? NavigationController {
+            presenter.xgShowProfileCard(context: self.context, peerId: self.peerId, button: button, cards: self.xgCards, navigation: navigation)
+            return
+        }
+        let kind = button.tag
         let target = self.peerId.id._internalGetInt64Value()
         self.context.sharedContext.openExternalUrl(context: self.context, urlContext: .generic, url: "xg://card?id=\(target)&kind=\(kind)", forceExternal: false, presentationData: self.presentationData, navigationController: self.navigationController as? NavigationController, dismissInput: {})
     }
@@ -223,8 +229,8 @@ sub(music, r'    func updateBalancePill\(frame: CGRect\?.*?\n    \}', '''    fun
     }
 
     @objc private func xgTap(_ sender: UIButton) {
-        (self.controller as? ProfileScreen)?.openXGCard(sender.tag)
-        (self.controller as? SettingsScreen)?.openXGCard(sender.tag)
+        (self.controller as? ProfileScreen)?.openXGCard(sender)
+        (self.controller as? SettingsScreen)?.openXGCard(sender)
     }''')
 
 # These targets depend on AccountContext but cannot import TelegramUI. Pass
@@ -241,12 +247,13 @@ replace(shared, shared_class, shared_class[:-2] + ", XGProfileCardPresenter {\n"
         guard let source = navigation.topViewController, !(source is XGWalletHost),
               let raw = Int32(exactly: button.tag), let kind = SGWalletCardKind(rawValue: raw),
               cards.contains(where: { $0.kind == kind }) else { return }
+        let flight = XGProfileFlight(button: button)
         let peer = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
-        self.xgProfileRequest.set((peer |> take(1) |> deliverOnMainQueue).start(next: { [weak navigation, weak source, weak button] peer in
+        self.xgProfileRequest.set((peer |> take(1) |> deliverOnMainQueue).start(next: { [weak navigation, weak source] peer in
             guard let navigation, let source, navigation.topViewController === source,
                   !navigation.isBeingDismissed, let peer, peer.id == peerId else { return }
             let controller = XGWalletHost(context: context, collections: false, profile: peer, kind: kind)
-            controller.prepareProfileTransition(button: button, cards: cards)
+            controller.prepareProfileTransition(flight: flight, cards: cards)
             navigation.pushViewController(controller, animated: false, completion: {})
         }))
     }
@@ -258,15 +265,6 @@ replace(screen, "            let target = self.peerId.id._internalGetInt64Value(
                 return
             }
             let target = self.peerId.id._internalGetInt64Value()""")
-replace(music, "(self.controller as? ProfileScreen)?.openXGCard(sender.tag)",
-        "(self.controller as? ProfileScreen)?.openXGCard(sender)")
-replace(vs, "    func openXGCard(_ kind: Int) {", """    func openXGCard(_ button: UIButton) {
-        if let presenter = self.context.sharedContext as? XGProfileCardPresenter,
-           let navigation = self.navigationController as? NavigationController {
-            presenter.xgShowProfileCard(context: self.context, peerId: self.peerId, button: button, cards: self.xgCards, navigation: navigation)
-            return
-        }
-        let kind = button.tag""")
 
 # Use Telegram 13.3's exact perspective, timing, slot clipping and spring.
 # XGCardFace is a regular UIView, with no WalletCardComponent texture margins.
@@ -282,4 +280,6 @@ button_motion = next(line.strip() for line in native_wallet.splitlines() if "let
 flight_file = "submodules/TelegramUI/Sources/XGProfileFlight.swift"
 write(flight_file, Path(PATCHES, "native/XGProfileFlight.swift.in").read_text(encoding="utf-8"))
 replace(flight_file, "            // XG_NATIVE_POSE",
-        motion.rstrip() + "\n                face.layer.transform = transform\n            }\n            " + button_motion)
+        motion.rstrip() + "\n                face.layer.transform = transform\n"
+        "                let labelLift = smooth(p / (dismissing ? 0.4 : 0.3))\n"
+        "                self.liftLabel(by: -source.height * labelLift)\n            }\n            " + button_motion)

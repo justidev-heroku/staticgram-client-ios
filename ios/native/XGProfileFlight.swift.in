@@ -2,11 +2,18 @@ import UIKit
 import Display
 import TelegramCore
 
-// Only profile balance taps construct this transition. The live card is
+// Only profile and settings balance taps construct this transition. The live card is
 // temporarily lifted out of the clipped pager, including its animated emoji.
 final class XGProfileFlight {
     private weak var button: UIButton?
     private weak var stack: UIStackView?
+    private weak var initialWindow: UIWindow?
+    private var initialBounds = CGRect.zero
+    private var initialFrame: CGRect?
+    private let initialTag: Int
+    private weak var shutter: UIButton?
+    private var clipped = false
+    private var labelTransforms: [(UIView, CGAffineTransform)] = []
     private weak var pager: UIView?
     private weak var movingFace: UIView?
     private let cardContainer = UIView()
@@ -25,9 +32,16 @@ final class XGProfileFlight {
     private(set) var started = false
     var active: Bool { link != nil }
 
-    init(button: UIButton?) {
+    init(button: UIButton) {
         self.button = button
-        self.stack = button?.superview as? UIStackView
+        self.stack = button.superview as? UIStackView
+        self.initialTag = button.tag
+        // Navigation can temporarily hide the source before viewDidAppear.
+        if let window = button.window, !button.bounds.isEmpty {
+            initialWindow = window
+            initialBounds = window.bounds
+            initialFrame = button.convert(button.bounds, to: window)
+        }
         cardContainer.isUserInteractionEnabled = false
         cardContainer.addSubview(cardEdgeView)
         for mask in [cardMask, cardEdgeMask] {
@@ -40,13 +54,46 @@ final class XGProfileFlight {
         }
     }
 
-    deinit { link?.invalidate() }
+    deinit {
+        link?.invalidate()
+        restoreLabel()
+    }
+
+    private func prepareLabel(_ source: UIButton) {
+        shutter = source
+        clipped = source.clipsToBounds
+        source.clipsToBounds = true
+        let parts: [UIView?] = [source.titleLabel, source.imageView]
+        labelTransforms = parts.compactMap { $0 }.map { ($0, $0.transform) }
+    }
+
+    private func liftLabel(by y: CGFloat) {
+        for (part, original) in labelTransforms {
+            part.transform = original.translatedBy(x: 0, y: y)
+        }
+    }
+
+    private func restoreLabel() {
+        for (part, original) in labelTransforms { part.transform = original }
+        labelTransforms.removeAll()
+        shutter?.clipsToBounds = clipped
+        shutter = nil
+    }
 
     private func origin(in root: UIView, kind: SGWalletCardKind) -> CGRect? {
         let tag = Int(kind.rawValue)
+        guard !UIAccessibility.isReduceMotionEnabled else { return nil }
         let source = stack?.arrangedSubviews.compactMap { $0 as? UIButton }.first { $0.tag == tag } ?? button
+        if !closing, tag == initialTag, let window = initialWindow, root.window === window,
+           initialBounds == window.bounds, let initialFrame {
+            let rect = root.convert(initialFrame, from: window)
+            if root.bounds.intersects(rect) {
+                if let source, source.tag == tag, source.window === window { prepareLabel(source) }
+                return rect
+            }
+        }
         guard let source, source.tag == tag, let window = root.window, source.window === window,
-              !source.bounds.isEmpty, !UIAccessibility.isReduceMotionEnabled else { return nil }
+              !source.bounds.isEmpty else { return nil }
         let rect = source.convert(source.bounds, to: root)
         guard root.bounds.intersects(rect) else { return nil }
         var ancestor: UIView? = source
@@ -55,10 +102,14 @@ final class XGProfileFlight {
             if view.clipsToBounds && !view.bounds.intersects(source.convert(source.bounds, to: view)) { return nil }
             ancestor = view.superview
         }
+        prepareLabel(source)
         return rect
     }
 
-    private func restore() {
+    private func restore(keepLabelHidden: Bool = false) {
+        if !keepLabelHidden { restoreLabel() }
+        cardContainer.layer.mask = nil
+        cardEdgeView.layer.mask = nil
         if let face = movingFace, let pager {
             face.layer.transform = CATransform3DIdentity
             pager.addSubview(face)
@@ -77,6 +128,11 @@ final class XGProfileFlight {
         let interrupted = active
         link?.invalidate()
         link = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        // The shutter stays closed under the blur. On a completed swipe,
+        // switch to the new currency while the backdrop is still at full strength.
+        if out && !interrupted { restoreLabel() }
         if !interrupted, let face, let parent = face.superview, !face.bounds.isEmpty {
             sourceFrame = origin(in: root, kind: kind)
             if sourceFrame != nil {
@@ -113,7 +169,7 @@ final class XGProfileFlight {
                 self.usesFlight = false
                 root.setNeedsLayout()
             }
-            let p = self.progress
+            let p = min(1, max(0, self.progress))
             let dismissing = out && !interrupted
             var transform = CATransform3DIdentity
             var center = CGPoint(x: self.cardFrame.midX, y: self.cardFrame.midY)
@@ -123,13 +179,14 @@ final class XGProfileFlight {
             if t >= 1.0 {
                 self.link?.invalidate()
                 self.link = nil
-                self.restore()
+                self.restore(keepLabelHidden: !out && self.usesFlight)
                 self.usesFlight = false
             }
             CATransaction.commit()
             if t >= 1.0 { completion() }
         }
         draw(0)
+        CATransaction.commit()
         link = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max) { _ in
             draw((SharedDisplayLinkDriver.shared.lastTargetTimestamp ?? CACurrentMediaTime()) - start)
         }

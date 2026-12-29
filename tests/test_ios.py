@@ -1202,7 +1202,7 @@ def test_sync_retry_scope_and_committed_cursor(patched):
     assert "retryingDifferenceRequest(requestDifference(network: network, from: authorizedState" in manager
 
 
-def test_xg_profile_only_card_presentation(patched):
+def test_xg_profile_and_settings_card_presentation(patched):
     ui = patched / "submodules/TelegramUI"
     peer = ui / "Components/PeerInfo"
     shared = (ui / "Sources/SharedAccountContext.swift").read_text()
@@ -1211,7 +1211,13 @@ def test_xg_profile_only_card_presentation(patched):
         source = (peer / target).read_text()
         assert "presenter.xgShowProfileCard(" in source and "button: button" in source
     settings = (peer / "ProfileScreen/Sources/Settings/SettingsScreen.swift").read_text()
-    assert "xgShowProfileCard" not in settings
+    assert "presenter.xgShowProfileCard(" in settings and "button: button" in settings
+    taps = (peer / "ProfileScreen/Sources/PageCore/ProfilePageCore+Music.swift").read_text()
+    for screen in ("ProfileScreen", "SettingsScreen"):
+        assert f"(self.controller as? {screen})?.openXGCard(sender)" in taps
+    assert "openXGCard(sender.tag)" not in taps
+    assert shared.index("let flight = XGProfileFlight(button: button)") < shared.index("self.xgProfileRequest.set(")
+    assert "controller.prepareProfileTransition(flight: flight, cards: cards)" in shared
     assert "self.xgProfileRequest.set(" in shared and "navigation.topViewController === source" in shared
     assert "!(source is XGWalletHost)" in shared and "peer.id == peerId" in shared
     host = (ui / "Sources/XGWalletHost.swift").read_text()
@@ -1220,6 +1226,43 @@ def test_xg_profile_only_card_presentation(patched):
     assert "guard profileFlight != nil, scrollView === pager, cards.count == 2" in host
     assert "pager.contentOffset.x / pager.bounds.width" in host
     assert "blend(cards[0].kind.tint, cards[1].kind.tint)" in host
+
+
+def test_profile_backdrop_and_layout(patched):
+    host = (patched / "submodules/TelegramUI/Sources/XGWalletHost.swift").read_text()
+    assert "makeCustomZoomBlurEffect(isLight:" in host and "?? UIBlurEffect(" in host
+    assert "UIAccessibility.isReduceTransparencyEnabled" in host
+    assert "fractionComplete = background * (2.0 / 3.0)" in host
+    assert "profileBlur?.alpha" not in host and "profileDim?.alpha = background" in host
+    layout = host.split("override func viewDidLayoutSubviews()")[-1].split("func scrollViewDidScroll")[0]
+    assert "profileBlur?.frame = view.bounds" in layout and "profileDim?.frame = view.bounds" in layout
+    assert "where face.superview === pager" in layout
+    assert layout.index("face.frame =") < layout.index("beginProfileIfReady()")
+    assert "guard profileVisible" in host and "!faces[pages.currentPage].bounds.isEmpty" in host
+    assert "profileBlurAnimator?.stopAnimation(true)" in host
+
+
+def test_card_return_uses_visible_currency(patched):
+    ui = patched / "submodules/TelegramUI/Sources"
+    host = (ui / "XGWalletHost.swift").read_text()
+    motion = (ui / "XGProfileFlight.swift").read_text()
+    assert "for currency in [SGWalletCardKind.gram,.stars]" in host
+    model = (ROOT / "ios/core/XeroGramCards.swift").read_text()
+    assert "case gram = 0" in model and "case stars = 1" in model
+    taps = (ui.parent / "Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Music.swift").read_text()
+    assert "button.tag = Int(card.kind.rawValue)" in taps
+    assert "if out && !flight.active && pager.bounds.width > 0" in host
+    assert host.index("select(index)") < host.index("let face = faces.indices.contains") < host.index("flight.animate(in: view, kind: kind")
+    assert "kind = cards[index].kind" in host
+    assert "let tag = Int(kind.rawValue)" in motion and "first { $0.tag == tag }" in motion
+    assert "if !closing, tag == initialTag" in motion and "source.tag == tag" in motion
+    assert "root.convert(initialFrame, from: window)" in motion
+    assert "self.liftLabel(by: -source.height * labelLift)" in motion
+    assert "shutter?.clipsToBounds = clipped" in motion and "part.transform = original" in motion
+    assert "restore(keepLabelHidden: !out && self.usesFlight)" in motion
+    assert motion.index("if out && !interrupted { restoreLabel() }") < motion.index("sourceFrame = origin(")
+    assert "let from = progress" in motion and "from + (target - from)" in motion
+    assert "if !interrupted, let face" in motion and "let dismissing = out && !interrupted" in motion
 
 
 def test_xg_native_profile_motion(patched):

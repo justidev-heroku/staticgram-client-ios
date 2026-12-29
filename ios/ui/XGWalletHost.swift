@@ -117,39 +117,93 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
     private let header = UIView(), pageBox = UIView()
     private let pager = UIScrollView()
     private var profileFlight: XGProfileFlight?
-    private weak var profileBlur: UIView?
+    private var profileBlur: UIVisualEffectView?
+    private var profileDim: UIView?
+    private var profileBlurAnimator: UIViewPropertyAnimator?
+    private var profileVisible = false
     private var pendingRebuild = false
 
-    func prepareProfileTransition(button: UIButton?, cards: [SGWalletCard]) {
+    func prepareProfileTransition(flight: XGProfileFlight, cards: [SGWalletCard]) {
         guard isPreview else { return }
         original = cards
-        profileFlight = XGProfileFlight(button: button)
+        profileFlight = flight
         navigationPresentation = .flatModal
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        guard let flight = profileFlight, !flight.started else { return }
+        guard profileFlight != nil else { return }
+        profileVisible = true
         view.layoutIfNeeded()
+        beginProfileIfReady()
+    }
+
+    private func beginProfileIfReady() {
+        guard profileVisible, let flight = profileFlight, !flight.started, view.window != nil,
+              !view.bounds.isEmpty else { return }
+        if !faces.isEmpty {
+            guard faces.indices.contains(pages.currentPage), !faces[pages.currentPage].bounds.isEmpty else { return }
+        }
         animateProfile(out: false)
+    }
+
+    private func installProfileBackdrop() {
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        view.disablesInteractiveModalDismiss = true
+        let blur = UIVisualEffectView(effect: nil)
+        let dim = UIView()
+        let theme = context.sharedContext.currentPresentationData.with { $0 }.theme
+        for layer in [blur, dim] as [UIView] {
+            layer.frame = view.bounds
+            layer.isUserInteractionEnabled = false
+            view.addSubview(layer)
+        }
+        profileBlur = blur
+        profileDim = dim
+        dim.backgroundColor = .black
+        dim.alpha = 0
+        if !UIAccessibility.isReduceTransparencyEnabled {
+            let effect = makeCustomZoomBlurEffect(isLight: theme.rootController.keyboardColor == .light)
+                ?? UIBlurEffect(style: .systemMaterialDark)
+            let animator = UIViewPropertyAnimator(duration: 1.0, curve: .linear) { [weak blur] in
+                blur?.effect = effect
+            }
+            animator.startAnimation()
+            animator.pauseAnimation()
+            animator.fractionComplete = 0
+            profileBlurAnimator = animator
+        }
+        for item in [heading, back, menu, pageBox, pages, caption, main, share, transfer] as [UIView] {
+            item.alpha = 0
+        }
     }
 
     private func animateProfile(out: Bool) {
         guard let flight = profileFlight, !flight.closing else { return }
+        if out && !flight.active && pager.bounds.width > 0 && !cards.isEmpty {
+            let position = (pager.contentOffset.x / pager.bounds.width).rounded()
+            let index = min(cards.count - 1, max(0, Int(position)))
+            select(index)
+            pages.currentPage = index
+            pager.setContentOffset(pager.contentOffset, animated: false)
+        }
         header.isUserInteractionEnabled = false
         menu.isEnabled = false
         let face = faces.indices.contains(pages.currentPage) ? faces[pages.currentPage] : nil
         flight.animate(in: view, kind: kind, face: face, out: out, update: { [weak self] background, neighbors, offset in
             guard let self else { return }
-            self.profileBlur?.alpha = background
-            self.heading.alpha = background
-            self.back.alpha = background
-            self.menu.alpha = background
+            self.profileBlurAnimator?.fractionComplete = background * (2.0 / 3.0)
+            self.profileDim?.alpha = background * (self.profileBlurAnimator == nil ? 1.0 : 0.58)
+            let controls = max(0, (background - 0.4) / 0.6)
+            self.heading.alpha = controls
+            self.back.alpha = controls
+            self.menu.alpha = controls
             self.pageBox.alpha = neighbors
             self.caption.alpha = neighbors
             self.pages.alpha = neighbors
             for button in [self.main, self.share, self.transfer] {
-                button.alpha = background
+                button.alpha = controls
                 button.transform = CGAffineTransform(translationX: 0, y: offset * (80 + self.view.safeAreaInsets.bottom))
             }
         }, completion: { [weak self] in
@@ -205,25 +259,21 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
         tabs.selectedSegmentIndex = collections ? 1 : 0
     }
     required init(coder: NSCoder) { preconditionFailure() }
-    deinit { balanceRequest.dispose(); historyRequest.dispose(); cardRequest.dispose(); actionRequest.dispose(); observers.dispose() }
+    deinit {
+        profileBlurAnimator?.stopAnimation(true)
+        balanceRequest.dispose(); historyRequest.dispose(); cardRequest.dispose(); actionRequest.dispose(); observers.dispose()
+    }
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemGroupedBackground
-        if isPreview {
+        if profileFlight != nil {
+            installProfileBackdrop()
+        } else if isPreview {
             let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
             blur.frame = view.bounds
             blur.autoresizingMask = [.flexibleWidth,.flexibleHeight]
             view.addSubview(blur)
-            if profileFlight != nil {
-                profileBlur = blur
-                view.backgroundColor = .clear
-                view.disablesInteractiveModalDismiss = true
-                for item in [blur, heading, back, menu, pageBox, pages, caption, main, share, transfer] as [UIView] {
-                    item.alpha = 0
-                }
-            } else {
-                view.backgroundColor = .black
-            }
+            view.backgroundColor = .black
         }
         heading.text = isPreview ? owner?.debugDisplayTitle : "Деньги"
         heading.textAlignment = .center
@@ -366,6 +416,8 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
     }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        profileBlur?.frame = view.bounds
+        profileDim?.frame = view.bounds
         let b = view.bounds.inset(by: view.safeAreaInsets)
         let w = min(620,b.width), x = b.midX - w/2
         back.frame = CGRect(x: x+4,y: b.minY,width: 44,height: 48)
@@ -401,6 +453,7 @@ final class XGWalletHost: ViewController, UITableViewDelegate, UITableViewDataSo
         main.frame = CGRect(x: 16,y: isPreview ? headerHeight-60 : h+40,width: w-(isPreview ? 148 : 32),height: 48)
         share.frame = CGRect(x: w-122,y: headerHeight-60,width: 50,height: 48)
         transfer.frame = share.frame.offsetBy(dx: 56,dy: 0)
+        beginProfileIfReady()
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard profileFlight != nil, scrollView === pager, cards.count == 2, pager.bounds.width > 0 else { return }
