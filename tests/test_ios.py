@@ -1284,3 +1284,94 @@ def test_xg_native_profile_motion(patched):
     assert "root.bounds.size != self.animationSize" in motion and "UIAccessibility.isReduceMotionEnabled" in motion
     assert "face.layer.transform = CATransform3DIdentity" in motion
     assert "face.layer.transform = transform" in motion and "pager.addSubview(face)" in motion
+
+
+GIFT_OPTIONS = "submodules/TelegramUI/Components/Gifts/GiftOptionsScreen/Sources/GiftOptionsScreen.swift"
+
+
+def test_gift_market_route_wires_tap_badge_price_and_filters(patched):
+    code = (patched / GIFT_OPTIONS).read_text()
+    route = ("XGGiftRoute(gift, isChannel: component.peerId.namespace == Namespaces.Peer.CloudChannel, "
+             "inMarket: self.starsFilter == .resale)")
+    assert code.count(route) == 3
+    assert "let limited = gift.perUserLimit?.remains == 0" in code
+    assert "let soldOut = gift.soldOut != nil || gift.availability?.remains == 0" in code
+    assert "let listed = (gift.availability?.resale ?? 0) > 0" in code
+    assert "listed && (soldOut || limited || isChannel || inMarket)" in code
+    tap = code.split("private func openGift(", 1)[1].split("private var isInAttachmentMenu", 1)[0]
+    assert tap.index("!skipDateCheck") < tap.index(route) < tap.index("Gift_Options_Gift_BuyLimitReached")
+    assert tap.index("if route == .market || auctionResale {") < tap.index("makeGiftStoreController(")
+    assert "route == .limitReached" in tap and "makeGiftAuctionViewScreen(" in tap
+    tile = code.split("var isSoldOut = false", 1)[1].split("self.openGift(gift: gift)", 1)[0]
+    assert tile.index(route) < tile.index("Gift_Options_Gift_Resale") < tile.index("color: .green")
+    assert "if !isSoldOut && gift.flags.contains(.requiresPremium)" in tile
+    assert "switch " + route in tile and "price = XGGiftRoute.marketPrice" in tile
+    assert "fallback: environment.strings.Gift_Options_Gift_Resale" in tile
+    assert '"Лимит исчерпан" : environment.strings.Premium_LimitReached' in tile
+    assert "availability.minResaleStars, stars > 0" in code
+    assert "Int32(minResaleStars)" not in code
+    assert 'availability.resale == 1 || stars == maximum ? "" : "+"' in code
+    stock = code.rsplit("case .inStock:", 1)[1].split("case let .stars(", 1)[0]
+    assert "XGGiftRoute(gift," in stock and "== .standard" in stock
+    assert "availability.resale > 0, self.state?.disallowedGifts?.contains(.unique) != true" in code
+    assert "availability.resale > 0 && self.state?.disallowedGifts?.contains(.unique) != true" in code
+    assert "gift.availability?.remains == 0 ||" in code
+    assert "XGGiftRoute(gift, isChannel: peerId.namespace == Namespaces.Peer.CloudChannel) == .market" in code
+
+
+def test_gift_market_policy_in_swift(patched, tmp_path):
+    """Run the actual patched decisions without UIKit or a live account."""
+    swift = shutil.which("swift")
+    if not swift:
+        pytest.skip("Swift toolchain required for gift route scenarios")
+    source = (patched / GIFT_OPTIONS).read_text()
+    policy = source[source.index("private enum XGGiftRoute"):source.index("final class GiftOptionsScreenComponent:")]
+    harness = tmp_path / "gift.swift"
+    harness.write_text("""
+enum StarGift {
+    enum Flag: Hashable { case isAuction }
+    struct Availability { var remains: Int32; var resale: Int64; var minResaleStars: Int64? }
+    struct Limit { var remains: Int32 }
+    struct Gift {
+        var availability: Availability?
+        var perUserLimit: Limit?
+        var flags: Set<Flag> = []
+        var soldOut: Int? = nil
+    }
+}
+func presentationStringsFormattedNumber(_ n: Int64, _ separator: String) -> String { String(n) }
+""" + policy + """
+func check() {
+    var gift = StarGift.Gift(availability: .init(remains: 31, resale: 34, minResaleStars: 300),
+                             perUserLimit: .init(remains: 1))
+    func price() -> String {
+        XGGiftRoute.marketPrice(gift, maximum: 1000000, separator: "", fallback: "Маркет")
+    }
+    precondition(XGGiftRoute(gift, isChannel: false) == .standard)
+    precondition(XGGiftRoute(gift, isChannel: true) == .market)
+    precondition(XGGiftRoute(gift, isChannel: false, inMarket: true) == .market)
+    gift.perUserLimit?.remains = 0
+    precondition(XGGiftRoute(gift, isChannel: false) == .market && price() == "# 300+")
+    gift.flags = [.isAuction]
+    precondition(XGGiftRoute(gift, isChannel: false) == .standard)
+    gift.flags = []
+    gift.availability?.resale = 1
+    precondition(price() == "# 300")
+    gift.availability?.minResaleStars = nil
+    precondition(price() == "Маркет")
+    gift.availability?.minResaleStars = 0
+    precondition(price() == "Маркет")
+    gift.availability?.resale = 0
+    precondition(XGGiftRoute(gift, isChannel: false) == .limitReached)
+    gift.perUserLimit = nil
+    gift.availability?.remains = 0
+    precondition(XGGiftRoute(gift, isChannel: false) == .soldOut)
+    gift.availability?.resale = 2
+    gift.availability?.minResaleStars = 1000000
+    precondition(XGGiftRoute(gift, isChannel: false) == .market && price() == "# 1000000")
+    gift.availability = nil
+    precondition(XGGiftRoute(gift, isChannel: false) == .standard)
+}
+check()
+""")
+    subprocess.run([swift, harness], check=True, timeout=60)

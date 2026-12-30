@@ -502,3 +502,93 @@ for feature in ["receipts", "diagnostics", "routing", "profile", "native_send", 
     script = Path(PATCHES, feature + ".py")
     if script.exists():
         exec(compile(script.read_text(), str(script), "exec"))
+
+# GiftOptionsScreen decides where a tap goes separately from its two display
+# switches. Keep the decision viewer-local; never mutate the shared catalog.
+options = "submodules/TelegramUI/Components/Gifts/GiftOptionsScreen/Sources/GiftOptionsScreen.swift"
+options_header = "final class GiftOptionsScreenComponent: Component {"
+replace(options, options_header, '''private enum XGGiftRoute {
+    case standard, market, limitReached, soldOut
+
+    init(_ gift: StarGift.Gift, isChannel: Bool, inMarket: Bool = false) {
+        let soldOut = gift.soldOut != nil || gift.availability?.remains == 0
+        let limited = gift.perUserLimit?.remains == 0
+        let listed = (gift.availability?.resale ?? 0) > 0
+        if gift.flags.contains(.isAuction) {
+            // The auction has its own bidding, timing and resale flow.
+            self = .standard
+        } else if listed && (soldOut || limited || isChannel || inMarket) {
+            self = .market
+        } else if soldOut {
+            self = .soldOut
+        } else if limited {
+            self = .limitReached
+        } else {
+            self = .standard
+        }
+    }
+
+    static func marketPrice(_ gift: StarGift.Gift, maximum: Int64?, separator: String, fallback: String) -> String {
+        guard let availability = gift.availability, let stars = availability.minResaleStars, stars > 0 else {
+            return fallback
+        }
+        let suffix = availability.resale == 1 || stars == maximum ? "" : "+"
+        return "# " + presentationStringsFormattedNumber(stars, separator) + suffix
+    }
+}
+
+''' + options_header)
+route = "XGGiftRoute(gift, isChannel: component.peerId.namespace == Namespaces.Peer.CloudChannel, inMarket: self.starsFilter == .resale)"
+replace(options, "if gift.availability == nil || gift.availability!.remains > 0 {",
+        """if (gift.availability?.remains ?? 1) > 0,
+                                       XGGiftRoute(gift, isChannel: self.component?.peerId.namespace == Namespaces.Peer.CloudChannel) == .standard {""")
+# Tab visibility must agree with the .resale filter, even if the primary
+# edition isn't sold out yet.
+replace(options, "if availability.remains == 0 && availability.resale > 0 {",
+        "if availability.resale > 0 && self.state?.disallowedGifts?.contains(.unique) != true {")
+replace(options, "if let availability = gift.availability, availability.resale > 0 {\n                                        return true",
+        "if let availability = gift.availability, availability.resale > 0, self.state?.disallowedGifts?.contains(.unique) != true {\n                                        return true")
+replace(options, "if disallowedGifts.contains(.unique) && gift.availability?.remains == 0 {",
+        """if disallowedGifts.contains(.unique) && (gift.availability?.remains == 0 ||
+                               XGGiftRoute(gift, isChannel: peerId.namespace == Namespaces.Peer.CloudChannel) == .market) {""")
+# Keep the existing limit warning and the original auction tap behavior.
+replace(options, "if let perUserLimit = gift.perUserLimit, perUserLimit.remains == 0 && (gift.availability?.resale ?? 0) == 0 {",
+        "let route = " + route + """
+                    if let perUserLimit = gift.perUserLimit, route == .limitReached || (gift.flags.contains(.isAuction) && perUserLimit.remains == 0 && (gift.availability?.resale ?? 0) == 0) {""")
+replace(options, """if let availability = gift.availability, availability.remains == 0 || gift.perUserLimit?.remains == 0 || component.peerId.namespace == Namespaces.Peer.CloudChannel {
+                            if availability.resale > 0 {""",
+        """let auctionResale = gift.flags.contains(.isAuction) && (gift.availability?.resale ?? 0) > 0 &&
+                            (gift.availability?.remains == 0 || gift.perUserLimit?.remains == 0 || component.peerId.namespace == Namespaces.Peer.CloudChannel)
+                        if route == .market || route == .soldOut || auctionResale {
+                            if route == .market || auctionResale {""")
+replace(options, """if let _ = gift.soldOut {
+                                if let availability = gift.availability, availability.resale > 0 {""",
+        "let route = " + route + """
+                            if route == .limitReached {
+                                // The localized limit message goes in the wider price button.
+                                isSoldOut = true
+                            } else if route == .market || route == .soldOut || gift.soldOut != nil {
+                                if route == .market || (gift.flags.contains(.isAuction) && (gift.availability?.resale ?? 0) > 0) {""")
+replace(options, r'''                            } else if let availability = gift.availability, availability.remains == 0, availability.resale > 0, let minResaleStars = availability.minResaleStars {
+                                let priceString = presentationStringsFormattedNumber(Int32(minResaleStars), environment.dateTimeFormat.groupingSeparator)
+                                if let resaleConfiguration = self.resaleConfiguration, minResaleStars == resaleConfiguration.starGiftResaleMaxStarsAmount || availability.resale == 1 {
+                                    subject = .starGift(gift: gift, price: "# \(priceString)")
+                                } else {
+                                    subject = .starGift(gift: gift, price: "# \(priceString)+")
+                                }
+                            } else {
+                                subject = .starGift(gift: gift, price: "# \(presentationStringsFormattedNumber(Int32(gift.price), environment.dateTimeFormat.groupingSeparator))")
+                            }''',
+        '''                            } else {
+                                let price: String
+                                switch ''' + route + ''' {
+                                case .market:
+                                    price = XGGiftRoute.marketPrice(gift, maximum: self.resaleConfiguration?.starGiftResaleMaxStarsAmount,
+                                        separator: environment.dateTimeFormat.groupingSeparator, fallback: environment.strings.Gift_Options_Gift_Resale)
+                                case .limitReached:
+                                    price = environment.strings.primaryComponent.languageCode.hasPrefix("ru") ? "Лимит исчерпан" : environment.strings.Premium_LimitReached
+                                case .soldOut, .standard:
+                                    price = "# " + presentationStringsFormattedNumber(gift.price, environment.dateTimeFormat.groupingSeparator)
+                                }
+                                subject = .starGift(gift: gift, price: price)
+                            }''')
